@@ -1,16 +1,19 @@
+"NeRF 神经网络封装"
+
 import numpy as np
 import torch
 from torch import Tensor
 from tqdm import trange
 
-from fourier_nerf_2d import FourierNeRF2D
-from regularizers import tv_reg
+from nerf.fourier_nerf_2d import FourierNeRF2D
+from nerf.regularizers import tv_reg
 
 MODEL_REGISTRY = {
     "fourier2d": FourierNeRF2D,
 }
 
 class NeRFModel():
+    "NeRF 模型"
     def __init__(self, imaging_system, model_name="fourier2d", model_path=None, **model_kwargs):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 载入网络模型
@@ -33,9 +36,11 @@ class NeRFModel():
         self.projection_b2t = imaging_system.projection_b2t
         self.projection_l2r = imaging_system.projection_l2r
         # 射线源与探测器坐标
-        self.src_x = np.linspace(-self.src_length / 2, self.src_length / 2, self.src_num, dtype=np.float32)
+        self.src_x = np.linspace(-self.src_length / 2, self.src_length / 2,
+                                 self.src_num, dtype=np.float32)
         self.src_y = - self.src_distance
-        self.det_x = np.linspace(-self.det_length / 2, self.det_length / 2, self.det_num, dtype=np.float32)
+        self.det_x = np.linspace(-self.det_length / 2, self.det_length / 2,
+                                 self.det_num, dtype=np.float32)
         self.det_y = self.det_distance
 
     def _sample_rays_from_idx(self, idx:Tensor, num_sample):
@@ -66,7 +71,7 @@ class NeRFModel():
         x = x_src[:, None] + (x_det - x_src)[:, None] * t
         y = self.src_y + (self.det_y - self.src_y) * t
         return torch.stack([x, y], dim=-1)
-    
+
     def train(self, lr=1e-4, epoch=10000, ray_batch=2048, num_sample=1024, model_path=None):
         """
         模型训练
@@ -132,6 +137,7 @@ class NeRFModel():
         self.trained = True
 
     def reconstruct(self, recon_size, batch=65536):
+        "重建结果"
         if not self.trained:
             self.train()
         # 重建网格构建
@@ -140,8 +146,8 @@ class NeRFModel():
         point_end = self.vol_length / 2 - step / 2
         xs = torch.linspace(point_start, point_end, recon_size, device=self.device)
         ys = torch.linspace(point_start, point_end, recon_size, device=self.device)
-        X, Y = torch.meshgrid(xs, ys, indexing='ij')
-        points = torch.stack([X, Y], dim=-1).view(-1, 2)
+        x_mg, y_mg = torch.meshgrid(xs, ys, indexing='ij')
+        points = torch.stack([x_mg, y_mg], dim=-1).view(-1, 2)
         # 重建结果生成
         with torch.no_grad():
             rec = []
