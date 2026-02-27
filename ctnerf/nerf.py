@@ -114,7 +114,7 @@ class NeRFModel():
             rays_batch2xy = self._sample_rays_from_idx(idx_l2r, num_sample)
             rays_batch2x = rays_batch2xy[..., 0]
             rays_batch2y = rays_batch2xy[..., 1]
-            rays_batch2 = torch.stack([- rays_batch2y, rays_batch2x], dim=-1)
+            rays_batch2 = torch.stack([rays_batch2y, - rays_batch2x], dim=-1)
             rays_batch = torch.cat([rays_batch1, rays_batch2], dim=0)
             # 前向投影
             pts = rays_batch.view(-1, 2)
@@ -154,4 +154,4 @@ class NeRFModel():
             for i in range(0, points.shape[0], batch):
                 rec.append(self.nerf(points[i:i+batch]))
             rec = torch.cat(rec, dim=0).view(recon_size, recon_size).cpu().numpy()
-        return rec
+        return rec.T
