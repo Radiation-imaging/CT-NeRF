@@ -74,7 +74,7 @@ class NeRFModel():
         y = self.src_y + (self.det_y - self.src_y) * t
         return torch.stack([x, y], dim=-1)
 
-    def train(self, lr=1e-4, epoch=10000, ray_batch=2048, num_sample=1024, model_path=None):
+    def train(self, lr_init=3e-4, epoch=10000, ray_batch=2048, num_sample=1024, model_path=None):
         """
         模型训练
 
@@ -92,7 +92,7 @@ class NeRFModel():
             模型参数保存位置, 为 None 则不保存
         """
         # 优化器设置
-        opt = torch.optim.Adam(self.nerf.parameters(), lr=lr)
+        opt = torch.optim.Adam(self.nerf.parameters(), lr=lr_init)
         # 投影数据转化为张量
         proj_b2t_np = np.ravel(self.projection_b2t).astype(np.float32)
         proj_b2t = torch.from_numpy(proj_b2t_np).to(self.device)
@@ -103,7 +103,12 @@ class NeRFModel():
         # 进度条设置
         progress_bar = trange(epoch, desc="Training")
         # 训练过程
-        for _ in progress_bar:
+        for step in progress_bar:
+            # 更新学习率
+            lr_new = lr_init * (0.1 ** (step / epoch))
+            for param_group in opt.param_groups:
+                param_group['lr'] = lr_new
+            # 开始训练
             opt.zero_grad()
             # 随机选取射线
             idx_b2t = torch.randint(0, total_ray_num, (ray_batch // 2,), device=self.device)
