@@ -5,16 +5,18 @@ import torch
 from torch import Tensor
 from tqdm import trange
 
+from nerf.classic_nerf_2d import ClassicNeRF2D
 from nerf.fourier_nerf_2d import FourierNeRF2D
 from nerf.regularizers import tv_reg
 
 MODEL_REGISTRY = {
+    "classic2d": ClassicNeRF2D,
     "fourier2d": FourierNeRF2D,
 }
 
 class NeRFModel():
     "NeRF 模型"
-    def __init__(self, imaging_system, model_name="fourier2d", model_path=None, **model_kwargs):
+    def __init__(self, imaging_system, model_name="classic2d", model_path=None, **model_kwargs):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 载入网络模型
         if model_name not in MODEL_REGISTRY:
