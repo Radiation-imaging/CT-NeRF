@@ -7,7 +7,6 @@ from tqdm import trange
 
 from nerf.classic_nerf_2d import ClassicNeRF2D
 from nerf.fourier_nerf_2d import FourierNeRF2D
-from nerf.regularizers import tv_reg
 
 MODEL_REGISTRY = {
     "classic2d": ClassicNeRF2D,
@@ -116,16 +115,17 @@ class NeRFModel():
         """
         # 优化器设置
         opt = torch.optim.Adam(self.nerf.parameters(), lr=lr_init)
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            opt,
+            lr_lambda=lambda step: 0.1 ** (step / epoch)
+        )
         # 总投影线数目
         total_ray_num = self.projection.shape[0]
         # 进度条设置
         progress_bar = trange(epoch, desc="Training")
         # 训练过程
-        for step in progress_bar:
-            # 更新学习率
-            lr_new = lr_init * (0.1 ** (step / epoch))
-            for param_group in opt.param_groups:
-                param_group['lr'] = lr_new
+        loss_list = []
+        for _ in progress_bar:
             # 开始训练
             opt.zero_grad()
             # 随机选取射线
@@ -141,13 +141,16 @@ class NeRFModel():
             ds = rays_len[:, None] / num_sample
             proj_pred = (mu * ds).sum(dim=1)
             # 损失计算
-            loss_proj = torch.nn.functional.mse_loss(proj_pred, proj_batch)
-            loss_tv = tv_reg(self.nerf, self.device, weight=4e-5)
-            loss = loss_proj + loss_tv
+            loss = torch.nn.functional.mse_loss(proj_pred, proj_batch)
+            loss_list.append(loss.item())
             # 反向传播
             loss.backward()
             opt.step()
-            progress_bar.set_postfix(loss=f"{loss.item():.4e}")
+            scheduler.step()
+            progress_bar.set_postfix(
+                loss=f"{loss.item():.4e}",
+                lr=f"{opt.param_groups[0]['lr']:.2e}"
+            )
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
