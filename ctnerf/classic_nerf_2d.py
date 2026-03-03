@@ -10,6 +10,7 @@ class ClassicNeRF2D(nn.Module):
     def __init__(self, depth=8, skips=[4], width=128, l=10):
         super().__init__()
         self.depth = depth
+        self.width = width
         self.l = l
         self.skips = skips
         input_dim = 2 * (2 * l + 1)
@@ -38,3 +39,12 @@ class ClassicNeRF2D(nn.Module):
                 x = torch.cat([inputs, x], -1)
         outputs = self.output_linear(x)
         return nn.functional.relu(outputs)
+
+    def get_config(self):
+        "获取模型参数"
+        return {
+            "depth": self.depth,
+            "width": self.width,
+            "L": self.l,
+            "skips": self.skips
+        }

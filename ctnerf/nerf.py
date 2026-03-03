@@ -1,5 +1,6 @@
 "NeRF 神经网络封装"
 
+import h5py
 import numpy as np
 import torch
 from torch import Tensor
@@ -96,7 +97,8 @@ class NeRFModel():
         y = y_src[:, None] + (y_det - y_src)[:, None] * t
         return torch.stack([x, y], dim=-1)
 
-    def train(self, lr_init=3e-4, epoch=10000, ray_batch=2048, num_sample=1024, model_path=None):
+    def train(self, lr_init=3e-4, epoch=10000, ray_batch=2048, num_sample=1024,
+              model_path=None, config_path=None):
         """
         模型训练
 
@@ -154,6 +156,8 @@ class NeRFModel():
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
+        if config_path is not None:
+            self.save_config(config_path, lr_init, epoch, ray_batch, num_sample, loss_list)
         self.trained = True
 
     def reconstruct(self, recon_size, batch=65536):
@@ -175,3 +179,17 @@ class NeRFModel():
                 rec.append(self.nerf(points[i:i+batch]))
             rec = torch.cat(rec, dim=0).view(recon_size, recon_size).cpu().numpy()
         return rec.T
+
+    def save_config(self, path, lr_init, epoch, ray_batch, num_sample, loss):
+        "保存模型参数与训练过程的信息"
+        with h5py.File(path, "w") as f:
+            # 模型参数
+            for key, value in self.nerf.get_config().items():
+                f.attrs[key] = value
+            # 训练参数
+            f.attrs["lr_init"] = lr_init
+            f.attrs["epoch"] = epoch
+            f.attrs["ray_batch"] = ray_batch
+            f.attrs["num_sample"] = num_sample
+            # loss
+            f.create_dataset("loss", data=np.array(loss))
