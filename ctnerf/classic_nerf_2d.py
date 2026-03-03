@@ -7,7 +7,7 @@ from torch import nn
 
 class ClassicNeRF2D(nn.Module):
     "2D Fourier NeRF 神经网络"
-    def __init__(self, depth=8, skips=[4], width=256, l=8):
+    def __init__(self, depth=8, skips=[4], width=128, l=10):
         super().__init__()
         self.depth = depth
         self.l = l
