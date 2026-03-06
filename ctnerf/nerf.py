@@ -76,7 +76,7 @@ class NeRFModel(ABC):
             # 射线采样点生成
             rays_batch = self._sample_rays_from_idx(idx, num_sample)
             # 前向投影
-            pts = rays_batch.view(-1, 2)
+            pts = rays_batch.view(ray_batch * num_sample, -1)
             mu = self.nerf(pts).view(ray_batch, num_sample)
             # 使用射线真实长度作归一化
             rays_len = torch.norm(rays_batch[:, -1, :] - rays_batch[:, 0, :], dim=1)
