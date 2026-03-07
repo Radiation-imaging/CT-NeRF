@@ -45,7 +45,7 @@ class NeRFModel3D(NeRFModel):
         t_intersection = t_sorted[:, 2:4]
         x_intersection = x1[:,None] + t_intersection * dx[:,None]
         y_intersection = y1[:,None] + t_intersection * dy[:,None]
-        z_intersection = z2[:,None] + t_intersection * dz[:,None]
+        z_intersection = z1[:,None] + t_intersection * dz[:,None]
         intersections = np.stack([x_intersection, y_intersection, z_intersection],
                                  axis=2).reshape(n, 6)
         # 判断是否真正相交
@@ -77,8 +77,8 @@ class NeRFModel3D(NeRFModel):
         
         Returns
         -------
-        rays : Tensor, shape (ray_batch, num_sample, 2)
-            射线采样点坐标, [x, y]
+        rays : Tensor, shape (ray_batch, num_sample, 3)
+            射线采样点坐标, [x, y, z]
         """
         src_det_chosen = self.src_det_position[idx]
         x_src = src_det_chosen[:, 0]
