@@ -1,20 +1,20 @@
-"3D 经典的 NeRF 神经网络"
+"经典的 NeRF 神经网络"
 
 import torch
 from torch import Tensor
 from torch import nn
 
-from nerf.nerf_net import NeRF
+from nerf.network.nerf import NeRF
+from nerf.encoder.encoder import Encoder
 
-class ClassicNeRF3D(NeRF):
-    "3D 经典的 NeRF 神经网络"
-    def __init__(self, depth=8, skips=[4], width=256, l=10):
-        super().__init__()
+class ClassicNeRF(NeRF):
+    "2D 经典的 NeRF 神经网络"
+    def __init__(self, encoder: Encoder, depth=8, skips=[4], width=128):
+        super().__init__(encoder)
         self.depth = depth
         self.width = width
-        self.l = l
         self.skips = skips
-        input_dim = 3 * (2 * l + 1)
+        input_dim = self.encoder.get_input_dim()
         self.linears = nn.ModuleList(
             [nn.Linear(input_dim, width)] +
             [nn.Linear(width, width) if i not in skips else nn.Linear(width + input_dim, width)
@@ -23,7 +23,7 @@ class ClassicNeRF3D(NeRF):
 
     def forward(self, x:Tensor):
         "前向传播"
-        inputs = self.embed(x)
+        inputs = self.encoder.embed(x)
         x = inputs
         for i in range(self.depth):
             x = self.linears[i](x)
@@ -35,9 +35,8 @@ class ClassicNeRF3D(NeRF):
 
     def get_config(self):
         "获取模型参数"
-        return {
+        return self.encoder.get_config() | {
             "depth": self.depth,
             "width": self.width,
-            "L": self.l,
             "skips": self.skips
         }

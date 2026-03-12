@@ -5,19 +5,16 @@ import torch
 from torch import Tensor
 
 from nerf.nerf import NeRFModel
-from nerf.d3.classic_nerf_3d import ClassicNeRF3D
 
 class NeRFModel3D(NeRFModel):
     "3D NeRF 模型"
-    model_registry = {**NeRFModel.model_registry,
-        "classic3d": ClassicNeRF3D,
-    }
-
     def __init__(self, vol_length, vol_height, src_det_position, projection,
-                 model_name="classic3d", model_path=None, **model_kwargs):
+                 model_name="classic", encoder_name="position", model_path=None,
+                 model_kwargs=None, encoder_kwargs=None):
         self.vol_height = vol_height
         super().__init__(vol_length, src_det_position, projection,
-                         model_name, model_path, **model_kwargs)
+                         model_name, encoder_name, model_path,
+                         model_kwargs, encoder_kwargs)
 
     def _preprocess_rays(self, src_det_position, projection):
         "把源与探测器的坐标置于成像区域边界, 如果与成像区域无交点则删去相关数据"

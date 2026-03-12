@@ -7,23 +7,31 @@ import torch
 from torch import Tensor
 from tqdm import trange
 
-from nerf.nerf_net import NeRF
-
-from nerf.encoder.encoder import Encoder
-from nerf.encoder.position_encoder import PositionEncoder
-from nerf.encoder.hash_encoder import HashGridEncoder
+from nerf.network import (
+    NeRF,
+    ClassicNeRF,
+    TinyNeRF
+)
+from nerf.encoder import (
+    Encoder,
+    PositionEncoder,
+    HashGridEncoder
+)
 
 class NeRFModel(ABC):
     "NeRF 模型"
-    # 可使用的具体模型列表
-    model_registry: dict[str, NeRF] = {}
+    # 可使用的具体模型与编码器列表
+    model_registry: dict[str, NeRF] = {
+        "classic": ClassicNeRF,
+        "tiny": TinyNeRF
+    }
     encoder_registry: dict[str, Encoder] = {
         "position": PositionEncoder,
         "hash": HashGridEncoder
     }
 
     def __init__(self, vol_length, src_det_position, projection,
-                model_name, encoder_name="position", model_path=None,
+                model_name="classic", encoder_name="hash", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 载入编码器

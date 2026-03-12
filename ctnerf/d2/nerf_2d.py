@@ -5,18 +5,11 @@ import torch
 from torch import Tensor
 
 from nerf.nerf import NeRFModel
-from nerf.d2.classic_nerf_2d import ClassicNeRF2D
-from nerf.d2.fourier_nerf_2d import FourierNeRF2D
 
 class NeRFModel2D(NeRFModel):
-    "NeRF 模型"
-    model_registry = {**NeRFModel.model_registry,
-        "classic2d": ClassicNeRF2D,
-        "fourier2d": FourierNeRF2D,
-    }
-
+    "2D NeRF 模型"
     def __init__(self, vol_length, src_det_position, projection,
-                 model_name="classic2d", encoder_name="position", model_path=None,
+                 model_name="classic", encoder_name="position", model_path=None,
                  model_kwargs=None, encoder_kwargs=None):
         if encoder_kwargs is None:
             encoder_kwargs = {}
