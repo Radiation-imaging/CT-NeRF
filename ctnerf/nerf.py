@@ -9,18 +9,32 @@ from tqdm import trange
 
 from nerf.nerf_net import NeRF
 
+from nerf.encoder.encoder import Encoder
+from nerf.encoder.position_encoder import PositionEncoder
+
 class NeRFModel(ABC):
     "NeRF 模型"
     # 可使用的具体模型列表
-    model_registry :dict[str, NeRF] = {}
+    model_registry: dict[str, NeRF] = {}
+    encoder_registry: dict[str, Encoder] = {
+        "position": PositionEncoder
+    }
 
     def __init__(self, vol_length, src_det_position, projection,
-                 model_name, model_path=None, **model_kwargs):
+                model_name, encoder_name="position", model_path=None,
+                model_kwargs=None, encoder_kwargs=None):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        # 载入编码器
+        encoder = None
+        if encoder_name in self.encoder_registry:
+            encoder = self.encoder_registry[encoder_name](**(encoder_kwargs or {}))
+        else:
+            raise ValueError(f"Unknown encoder: {encoder_name}")
         # 载入网络模型
         if model_name not in self.model_registry:
             raise ValueError(f"Unknown model: {model_name}")
-        self.nerf :NeRF = self.model_registry[model_name](**model_kwargs).to(self.device)
+        self.nerf :NeRF = self.model_registry[model_name](
+            encoder, **(model_kwargs or {})).to(self.device)
         self.trained = False
         if model_path is not None:
             self.nerf.load_state_dict(torch.load(model_path, map_location=self.device))

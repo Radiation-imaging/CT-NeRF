@@ -16,9 +16,14 @@ class NeRFModel2D(NeRFModel):
     }
 
     def __init__(self, vol_length, src_det_position, projection,
-                 model_name="classic2d", model_path=None, **model_kwargs):
+                 model_name="classic2d", encoder_name="position", model_path=None,
+                 model_kwargs=None, encoder_kwargs=None):
+        if encoder_kwargs is None:
+            encoder_kwargs = {}
+        encoder_kwargs |= {"dim" : 2}
         super().__init__(vol_length, src_det_position, projection,
-                         model_name, model_path, **model_kwargs)
+                         model_name, encoder_name, model_path,
+                         model_kwargs, encoder_kwargs)
 
     def _preprocess_rays(self, src_det_position, projection):
         "把源与探测器的坐标置于成像区域边界, 如果与成像区域无交点则删去相关数据"
