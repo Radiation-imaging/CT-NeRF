@@ -11,13 +11,15 @@ from nerf.nerf_net import NeRF
 
 from nerf.encoder.encoder import Encoder
 from nerf.encoder.position_encoder import PositionEncoder
+from nerf.encoder.hash_encoder import HashGridEncoder
 
 class NeRFModel(ABC):
     "NeRF 模型"
     # 可使用的具体模型列表
     model_registry: dict[str, NeRF] = {}
     encoder_registry: dict[str, Encoder] = {
-        "position": PositionEncoder
+        "position": PositionEncoder,
+        "hash": HashGridEncoder
     }
 
     def __init__(self, vol_length, src_det_position, projection,
@@ -27,6 +29,13 @@ class NeRFModel(ABC):
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
+            if encoder_name == "hash":
+                if encoder_kwargs is None:
+                    encoder_kwargs = {}
+                encoder_kwargs |= {
+                    "bound_min": -vol_length / 2,
+                    "bound_max":  vol_length / 2
+                }
             encoder = self.encoder_registry[encoder_name](**(encoder_kwargs or {}))
         else:
             raise ValueError(f"Unknown encoder: {encoder_name}")
