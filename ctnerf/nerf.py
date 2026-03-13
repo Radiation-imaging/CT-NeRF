@@ -15,7 +15,8 @@ from nerf.network import (
 from nerf.encoder import (
     Encoder,
     PositionEncoder,
-    HashGridEncoder
+    HashGridEncoder,
+    HashGridEncoderCUDA
 )
 
 class NeRFModel(ABC):
@@ -27,7 +28,8 @@ class NeRFModel(ABC):
     }
     encoder_registry: dict[str, Encoder] = {
         "position": PositionEncoder,
-        "hash": HashGridEncoder
+        "hash": HashGridEncoder,
+        "hash_cuda": HashGridEncoderCUDA
     }
 
     def __init__(self, vol_length, src_det_position, projection,
@@ -37,7 +39,7 @@ class NeRFModel(ABC):
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
-            if encoder_name == "hash":
+            if "hash" in encoder_name:
                 if encoder_kwargs is None:
                     encoder_kwargs = {}
                 encoder_kwargs |= {
