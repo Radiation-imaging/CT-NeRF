@@ -11,6 +11,9 @@ class NeRFModel3D(NeRFModel):
     def __init__(self, vol_length, vol_height, src_det_position, projection,
                  model_name="classic", encoder_name="position", model_path=None,
                  model_kwargs=None, encoder_kwargs=None):
+        if encoder_kwargs is None:
+            encoder_kwargs = {}
+        encoder_kwargs |= {"dim": 3}
         self.vol_height = vol_height
         super().__init__(vol_length, src_det_position, projection,
                          model_name, encoder_name, model_path,
