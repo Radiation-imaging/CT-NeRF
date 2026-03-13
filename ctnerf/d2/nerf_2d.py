@@ -102,4 +102,4 @@ class NeRFModel2D(NeRFModel):
             for i in range(0, points.shape[0], batch):
                 rec.append(self.nerf(points[i:i+batch]))
             rec = torch.cat(rec, dim=0).view(recon_size, recon_size).cpu().numpy()
-        return rec.T
+        return rec
