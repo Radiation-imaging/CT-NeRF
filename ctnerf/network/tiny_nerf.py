@@ -8,7 +8,7 @@ from nerf.encoder.encoder import Encoder
 
 class TinyNeRF(NeRF):
     "小型的 NeRF 神经网络"
-    def __init__(self, encoder: Encoder, depth=8, width=128):
+    def __init__(self, encoder: Encoder, depth=2, width=64):
         super().__init__(encoder)
         self.depth = depth
         self.width = width
