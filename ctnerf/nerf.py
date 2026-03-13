@@ -62,9 +62,84 @@ class NeRFModel(ABC):
         self.vol_length = vol_length
         self.src_det_position, self.projection = self._preprocess_rays(src_det_position, projection)
 
+    def _adjust_to_the_boundary(self, region, src_det_position):
+        """
+        把源与探测器的坐标置于 region 区域边界, 同时标记与 region 相交的射线.
+        
+        Arguments
+        ---------
+            region : ndarray, shape (dim, 2)
+                研究区域
+            src_det_position : ndarray, shape (n, 2*dim)
+                源与探测器的坐标
+
+        Returns
+        -------
+            sdp_new_all : ndarray, shape (n, 2*dim)
+                置于区域边界的所有源与探测器的坐标
+            mask : ndarray, shape (n, )
+                与 region 相交的射线的掩码
+        """
+        # 维度
+        dim = region.shape[0]
+        # 射线边界点
+        n = src_det_position.shape[0]
+        src = src_det_position[:, :dim]
+        det = src_det_position[:, dim:]
+        direction = det - src
+        # 计算与正方形边界交点的参数值
+        t_list = []
+        with np.errstate(divide='ignore', invalid='ignore'):
+            for i in range(dim):
+                s = src[:, i]
+                v = direction[:, i]
+                t_min = np.where(np.isclose(v, 0), -np.inf, (region[i, 0] - s) / v)
+                t_max = np.where(np.isclose(v, 0),  np.inf, (region[i, 1] - s) / v)
+                t_list.append(t_min)
+                t_list.append(t_max)
+        # 对参数值进行排序
+        t_all = np.stack(t_list, axis=1)
+        t_sorted = np.sort(t_all, axis=1)
+        # 计算待定交点
+        t_intersection = t_sorted[:, dim-1:dim+1]
+        intersections = src[:,None,:] + t_intersection[:,:,None] * direction[:,None,:]
+        sdp_new_all = intersections.reshape(n, 2*dim)
+        # 判断是否真正相交
+        mid = intersections.mean(axis=1)
+        mask = np.ones(n, dtype=bool)
+        for i in range(dim):
+            mask &= (mid[:,i] >= region[i,0]) & (mid[:,i] <= region[i,1])
+        return sdp_new_all, mask
+
+    def _select_rays(self, region, src_det_position, projection):
+        """
+        把源与探测器的坐标置于 region 区域边界, 同时剔除不在该区域的数据.
+        
+        Arguments
+        ---------
+            region : ndarray, shape (dim, 2)
+                研究区域
+            src_det_position : ndarray, shape (n, 2*dim)
+                源与探测器的坐标
+            projection : ndarray, shape (n, )
+                投影数据
+
+        Returns
+        -------
+            sdp_ts : Tensor, shape (m, 2*dim)
+                筛选后的置于区域边界的源与探测器的坐标
+            p_ts : Tensor, shape (m, )
+                筛选后的投影数据
+        """
+        sdp_np, mask = self._adjust_to_the_boundary(region, src_det_position)
+        # 转化为 Tensor
+        sdp_ts = torch.as_tensor(sdp_np[mask], dtype=torch.float32, device=self.device)
+        p_ts = torch.as_tensor(projection[mask], dtype=torch.float32, device=self.device)
+        return sdp_ts, p_ts
+
     @abstractmethod
     def _preprocess_rays(self, src_det_position, projection):
-        "把源与探测器的坐标置于成像区域边界, 如果与成像区域无交点则删去相关数据"
+        "预处理源与探测器坐标及投影数据"
 
     @abstractmethod
     def _sample_rays_from_idx(self, idx:Tensor, num_sample):

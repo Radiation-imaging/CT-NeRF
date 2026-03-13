@@ -19,41 +19,15 @@ class NeRFModel2D(NeRFModel):
                          model_kwargs, encoder_kwargs)
 
     def _preprocess_rays(self, src_det_position, projection):
-        "把源与探测器的坐标置于成像区域边界, 如果与成像区域无交点则删去相关数据"
+        "预处理源与探测器坐标及投影数据"
         # 区域边界
         half = self.vol_length / 2
-        # 射线边界点
-        n = src_det_position.shape[0]
-        x1, y1, x2, y2 = src_det_position.T
-        dx = x2 - x1
-        dy = y2 - y1
-        # 计算与正方形边界交点的参数值
-        with np.errstate(divide='ignore', invalid='ignore'):
-            t1 = np.where(np.isclose(dx, 0), -np.inf, (-half - x1) / dx)
-            t2 = np.where(np.isclose(dx, 0),  np.inf, ( half - x1) / dx)
-            t3 = np.where(np.isclose(dy, 0), -np.inf, (-half - y1) / dy)
-            t4 = np.where(np.isclose(dy, 0),  np.inf, ( half - y1) / dy)
-        # 对参数值进行排序
-        t_all = np.stack([t1, t2, t3, t4], axis=1)
-        t_sorted = np.sort(t_all, axis=1)
-        # 计算待定交点
-        t_intersection = t_sorted[:, 1:3]
-        x_intersection = x1[:,None] + t_intersection * dx[:,None]
-        y_intersection = y1[:,None] + t_intersection * dy[:,None]
-        intersections = np.stack([x_intersection, y_intersection], axis=2).reshape(n, 4)
-        # 判断是否真正相交
-        x_mid = x_intersection.mean(axis=1)
-        y_mid = y_intersection.mean(axis=1)
-        idx = (
-            (x_mid >= -half) & (x_mid <= half) &
-            (y_mid >= -half) & (y_mid <= half)
-        )
-        # 删除冗余数据
-        intersections_torch = torch.as_tensor(intersections[idx],
-                                              dtype=torch.float32, device=self.device)
-        projection_torch = torch.as_tensor(projection[idx],
-                                           dtype=torch.float32, device=self.device)
-        return intersections_torch, projection_torch
+        region = np.array([
+            [-half, half],
+            [-half, half]
+        ])
+        # 筛选数据
+        return self._select_rays(region, src_det_position, projection)
 
     def _sample_rays_from_idx(self, idx:Tensor, num_sample):
         """
