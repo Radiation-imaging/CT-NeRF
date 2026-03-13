@@ -36,6 +36,8 @@ class NeRFModel(ABC):
                 model_name="classic", encoder_name="hash", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        # 读取维度信息
+        self.dim = src_det_position.shape[1] // 2
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
@@ -141,9 +143,32 @@ class NeRFModel(ABC):
     def _preprocess_rays(self, src_det_position, projection):
         "预处理源与探测器坐标及投影数据"
 
-    @abstractmethod
-    def _sample_rays_from_idx(self, idx:Tensor, num_sample):
-        "动态射线采样"
+    def _sample_rays_from_idx(self, idx: Tensor, num_sample):
+        """
+        动态射线采样.
+        
+        Arguments
+        ---------
+        idx : Tensor, shape (ray_batch, )
+            射线编号
+        num_sample : int
+            每条射线采样点数目
+        
+        Returns
+        -------
+        rays : Tensor, shape (ray_batch, num_sample, dim)
+            射线采样点坐标
+        """
+        src_det_chosen = self.src_det_position[idx]
+        # 拆分源和探测器坐标
+        src = src_det_chosen[:, :self.dim]
+        det = src_det_chosen[:, self.dim:2*self.dim]
+        # 参数值
+        t = (torch.arange(num_sample, device=self.device)[None, :] +
+             torch.rand(len(idx), num_sample, device=self.device)) / num_sample
+        # 坐标计算
+        rays = src[:, None, :] + (det - src)[:, None, :] * t[:, :, None]
+        return rays
 
     def train(self, lr_init=3e-4, epoch=10000, ray_batch=2048, num_sample=1024,
               model_path=None, config_path=None):
@@ -208,9 +233,25 @@ class NeRFModel(ABC):
             self.save_config(config_path, lr_init, epoch, ray_batch, num_sample, loss_list)
         self.trained = True
 
-    @abstractmethod
     def reconstruct(self, recon_size, batch=65536):
         "重建结果"
+        if not self.trained:
+            self.train()
+        # 重建网格构建
+        step = self.vol_length / recon_size
+        point_start = - self.vol_length / 2 + step / 2
+        point_end = self.vol_length / 2 - step / 2
+        grids = [torch.linspace(point_start, point_end, recon_size, device=self.device)
+                 for _ in range(self.dim)]
+        mesh = torch.meshgrid(*grids, indexing='ij')
+        points = torch.stack(mesh, dim=-1).view(-1, self.dim)
+        # 重建结果生成
+        with torch.no_grad():
+            rec_list = []
+            for i in range(0, points.shape[0], batch):
+                rec_list.append(self.nerf(points[i:i+batch]))
+        rec = torch.cat(rec_list, dim=0).view(*([recon_size] * self.dim)).cpu().numpy()
+        return rec
 
     def save_config(self, path, lr_init, epoch, ray_batch, num_sample, loss):
         "保存模型参数与训练过程的信息"
@@ -225,3 +266,54 @@ class NeRFModel(ABC):
             f.attrs["num_sample"] = num_sample
             # loss
             f.create_dataset("loss", data=np.array(loss))
+
+
+class NeRFModel2D(NeRFModel):
+    "2D NeRF 模型"
+    def __init__(self, vol_length, src_det_position, projection,
+                 model_name="classic", encoder_name="position", model_path=None,
+                 model_kwargs=None, encoder_kwargs=None):
+        if encoder_kwargs is None:
+            encoder_kwargs = {}
+        encoder_kwargs |= {"dim" : 2}
+        super().__init__(vol_length, src_det_position, projection,
+                         model_name, encoder_name, model_path,
+                         model_kwargs, encoder_kwargs)
+
+    def _preprocess_rays(self, src_det_position, projection):
+        "预处理源与探测器坐标及投影数据"
+        # 区域边界
+        half = self.vol_length / 2
+        region = np.array([
+            [-half, half],
+            [-half, half]
+        ])
+        # 筛选数据
+        return self._select_rays(region, src_det_position, projection)
+
+
+class NeRFModel3D(NeRFModel):
+    "3D NeRF 模型"
+    def __init__(self, vol_length, vol_height, src_det_position, projection,
+                 model_name="classic", encoder_name="position", model_path=None,
+                 model_kwargs=None, encoder_kwargs=None):
+        if encoder_kwargs is None:
+            encoder_kwargs = {}
+        encoder_kwargs |= {"dim": 3}
+        self.vol_height = vol_height
+        super().__init__(vol_length, src_det_position, projection,
+                         model_name, encoder_name, model_path,
+                         model_kwargs, encoder_kwargs)
+
+    def _preprocess_rays(self, src_det_position, projection):
+        "预处理源与探测器坐标及投影数据"
+        # 区域边界
+        half_length = self.vol_length / 2
+        half_height = self.vol_height / 2
+        region = np.array([
+            [-half_length, half_length],
+            [-half_length, half_length],
+            [-half_height, half_height]
+        ])
+        # 筛选数据
+        return self._select_rays(region, src_det_position, projection)
