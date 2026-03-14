@@ -1,5 +1,6 @@
 "Hash Grid 位置编码器"
 
+from functools import reduce
 import torch
 from torch import nn
 from torch import Tensor
@@ -91,7 +92,8 @@ class HashGridEncoder(Encoder, nn.Module):
 
     def _hash(self, coords: Tensor) -> Tensor:
         "计算坐标的 hash 值"
-        hashed = ((coords.long() * self.primes).sum(dim=-1)) % self.hashmap_size
+        vals = (coords.long() * self.primes).unbind(-1)
+        hashed = reduce(torch.bitwise_xor, vals) % self.hashmap_size
         return hashed
 
     def embed(self, x: Tensor) -> Tensor:
