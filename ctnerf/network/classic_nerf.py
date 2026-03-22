@@ -8,7 +8,7 @@ from nerf.network.nerf import NeRF
 from nerf.encoder.encoder import Encoder
 
 class ClassicNeRF(NeRF):
-    "2D 经典的 NeRF 神经网络"
+    "经典的 NeRF 神经网络"
     def __init__(self, encoder: Encoder, depth=8, skips=[4], width=128):
         super().__init__(encoder)
         self.depth = depth

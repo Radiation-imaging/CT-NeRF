@@ -33,7 +33,7 @@ class NeRFModel(ABC):
     }
 
     def __init__(self, vol_length, src_det_position, projection,
-                model_name="classic", encoder_name="hash", model_path=None,
+                model_name="tiny", encoder_name="hash", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 读取维度信息
