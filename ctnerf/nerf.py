@@ -1,6 +1,5 @@
 "NeRF 神经网络封装"
 
-from abc import ABC, abstractmethod
 import h5py
 import numpy as np
 import torch
@@ -19,7 +18,7 @@ from nerf.encoder import (
     HashGridEncoderCUDA
 )
 
-class NeRFModel(ABC):
+class NeRFModel():
     "NeRF 模型"
     # 可使用的具体模型与编码器列表
     model_registry: dict[str, NeRF] = {
@@ -32,16 +31,44 @@ class NeRFModel(ABC):
         "hash_cuda": HashGridEncoderCUDA
     }
 
-    def __init__(self, vol_length, src_det_position, projection,
+    def __init__(self, vol_region, src_det_position, projection,
                 model_name="tiny", encoder_name="hash", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
+        """
+        构造 NeRF 模型
+
+        Arguments
+        ---------
+            vol_region : ndarray, shape (dim, 2)
+                待重建物体所在区域
+            src_det_position : ndarray, shape (n, 2*dim)
+                源与探测器的坐标
+                第一维顺序与 projection 相对应
+                第二维顺序按照 [sx, sy (,sz), dx, dy (,dz)] 排布
+            projection : ndarray, shape (n, )
+                投影数据(log)
+                顺序与 src_det_position 相对应
+            model_name : {"classic", "tiny"}, optional
+                指定选用的 NeRF 网络结构, 默认值为 "tiny"
+            encoder_name : {"position", "hash", "hash_cuda"}, optional
+                指定选用的编码器, 默认值为 "hash"
+            model_path : str | Path, optional
+                模型参数的载入路径, 默认值为 None, 即无初始参数
+            model_kwargs : dict, optional
+                模型参数, 默认值为 None 
+            encoder_kwargs : dict, optional
+                编码器参数, 默认值为 None 
+        """
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 读取维度信息
         self.dim = src_det_position.shape[1] // 2
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
-            encoder = self.encoder_registry[encoder_name](**(encoder_kwargs or {}))
+            if encoder_kwargs is None:
+                encoder_kwargs = {}
+            encoder_kwargs |= {"dim": self.dim}
+            encoder = self.encoder_registry[encoder_name](**encoder_kwargs)
         else:
             raise ValueError(f"Unknown encoder: {encoder_name}")
         # 载入网络模型
@@ -54,8 +81,9 @@ class NeRFModel(ABC):
             self.nerf.load_state_dict(torch.load(model_path, map_location=self.device))
             self.trained = True
         # 载入成像系统数据与投影
-        self.vol_length = vol_length
-        self.src_det_position, self.projection = self._preprocess_rays(src_det_position, projection)
+        self.src_det_position, self.projection = self._select_rays(
+            vol_region, src_det_position, projection
+        )
 
     def _adjust_to_the_boundary(self, region, src_det_position):
         """
@@ -140,10 +168,6 @@ class NeRFModel(ABC):
         p_ts = torch.as_tensor(projection[mask] / (rays_len + eps),
                                dtype=torch.float32, device=self.device)
         return sdp_ts, p_ts
-
-    @abstractmethod
-    def _preprocess_rays(self, src_det_position, projection):
-        "预处理源与探测器坐标及投影数据"
 
     def _sample_rays_from_idx(self, idx: Tensor, num_sample):
         """
@@ -232,16 +256,36 @@ class NeRFModel(ABC):
             self.save_config(config_path, lr_init, epoch, ray_batch, num_sample, loss_list)
         self.trained = True
 
-    def reconstruct(self, recon_size, batch=65536):
-        "重建结果"
+    def reconstruct(self, recon_shape, batch=65536):
+        """
+        重建图像
+
+        Arguments
+        ---------
+            recon_shape : int | ndarray, shape (dim, ) | list, len = dim
+                指定重建图像的分辨率, 如果为 int, 则表示每个维度的分辨率相同 
+            batch : int
+                每轮循环重建的像素点数
+
+        Returns
+        -------
+            rec : ndarray
+                重建的图像
+        """
         if not self.trained:
             self.train()
+        # 重建的分辨率
+        if isinstance(recon_shape, int):
+            recon_shape = [recon_shape] * self.dim
+        else:
+            recon_shape = list(recon_shape)
         # 重建网格构建
-        step = 1.0 / recon_size
-        point_start = step / 2
-        point_end = 1.0 - step / 2
-        grids = [torch.linspace(point_start, point_end, recon_size, device=self.device)
-                 for _ in range(self.dim)]
+        grids = []
+        for size in recon_shape:
+            step = 1.0 / size
+            point_start = step / 2
+            point_end = 1.0 - step / 2
+            grids.append(torch.linspace(point_start, point_end, size, device=self.device))
         mesh = torch.meshgrid(*grids, indexing='ij')
         points = torch.stack(mesh, dim=-1).view(-1, self.dim)
         # 重建结果生成
@@ -249,7 +293,7 @@ class NeRFModel(ABC):
             rec_list = []
             for i in range(0, points.shape[0], batch):
                 rec_list.append(self.nerf(points[i:i+batch]))
-        rec = torch.cat(rec_list, dim=0).view(*([recon_size] * self.dim)).cpu().numpy()
+        rec = torch.cat(rec_list, dim=0).view(*recon_shape).cpu().numpy()
         return rec
 
     def save_config(self, path, lr_init, epoch, ray_batch, num_sample, loss):
@@ -265,54 +309,3 @@ class NeRFModel(ABC):
             f.attrs["num_sample"] = num_sample
             # loss
             f.create_dataset("loss", data=np.array(loss))
-
-
-class NeRFModel2D(NeRFModel):
-    "2D NeRF 模型"
-    def __init__(self, vol_length, src_det_position, projection,
-                 model_name="tiny", encoder_name="hash", model_path=None,
-                 model_kwargs=None, encoder_kwargs=None):
-        if encoder_kwargs is None:
-            encoder_kwargs = {}
-        encoder_kwargs |= {"dim" : 2}
-        super().__init__(vol_length, src_det_position, projection,
-                         model_name, encoder_name, model_path,
-                         model_kwargs, encoder_kwargs)
-
-    def _preprocess_rays(self, src_det_position, projection):
-        "预处理源与探测器坐标及投影数据"
-        # 区域边界
-        half = self.vol_length / 2
-        region = np.array([
-            [-half, half],
-            [-half, half]
-        ])
-        # 筛选数据
-        return self._select_rays(region, src_det_position, projection)
-
-
-class NeRFModel3D(NeRFModel):
-    "3D NeRF 模型"
-    def __init__(self, vol_length, vol_height, src_det_position, projection,
-                 model_name="tiny", encoder_name="hash", model_path=None,
-                 model_kwargs=None, encoder_kwargs=None):
-        if encoder_kwargs is None:
-            encoder_kwargs = {}
-        encoder_kwargs |= {"dim": 3}
-        self.vol_height = vol_height
-        super().__init__(vol_length, src_det_position, projection,
-                         model_name, encoder_name, model_path,
-                         model_kwargs, encoder_kwargs)
-
-    def _preprocess_rays(self, src_det_position, projection):
-        "预处理源与探测器坐标及投影数据"
-        # 区域边界
-        half_length = self.vol_length / 2
-        half_height = self.vol_height / 2
-        region = np.array([
-            [-half_length, half_length],
-            [-half_length, half_length],
-            [-half_height, half_height]
-        ])
-        # 筛选数据
-        return self._select_rays(region, src_det_position, projection)
