@@ -41,13 +41,6 @@ class NeRFModel(ABC):
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
-            if "hash" in encoder_name:
-                if encoder_kwargs is None:
-                    encoder_kwargs = {}
-                encoder_kwargs |= {
-                    "bound_min": -vol_length / 2,
-                    "bound_max":  vol_length / 2
-                }
             encoder = self.encoder_registry[encoder_name](**(encoder_kwargs or {}))
         else:
             raise ValueError(f"Unknown encoder: {encoder_name}")
@@ -113,9 +106,9 @@ class NeRFModel(ABC):
             mask &= (mid[:,i] >= region[i,0]) & (mid[:,i] <= region[i,1])
         return sdp_new_all, mask
 
-    def _select_rays(self, region, src_det_position, projection):
+    def _select_rays(self, region, src_det_position, projection, eps=1e-12):
         """
-        把源与探测器的坐标置于 region 区域边界, 同时剔除不在该区域的数据.
+        把源与探测器的坐标置于 region 区域边界, 同时剔除不在该区域的数据, 之后把坐标做归一化.
         
         Arguments
         ---------
@@ -129,7 +122,7 @@ class NeRFModel(ABC):
         Returns
         -------
             sdp_ts : Tensor, shape (m, 2*dim)
-                筛选后的置于区域边界的源与探测器的坐标
+                筛选后的置于区域边界的源与探测器的归一化坐标
             p_ts : Tensor, shape (m, )
                 筛选后的投影数据, 用射线长度做归一化
         """
@@ -137,9 +130,15 @@ class NeRFModel(ABC):
         sdp_np, mask = self._adjust_to_the_boundary(region, src_det_position)
         # 交线长度
         rays_len = np.linalg.norm(sdp_np[mask,:dim] - sdp_np[mask,dim:], axis=1)
+        # 坐标归一化
+        region_mins = np.tile(region[:, 0], 2)
+        region_maxs = np.tile(region[:, 1], 2)
+        scales = region_maxs - region_mins
         # 转化为 Tensor
-        sdp_ts = torch.as_tensor(sdp_np[mask], dtype=torch.float32, device=self.device)
-        p_ts = torch.as_tensor(projection[mask] / rays_len, dtype=torch.float32, device=self.device)
+        sdp_ts = torch.as_tensor(np.clip((sdp_np[mask] - region_mins) / scales, 0.0, 1.0),
+                                 dtype=torch.float32, device=self.device)
+        p_ts = torch.as_tensor(projection[mask] / (rays_len + eps),
+                               dtype=torch.float32, device=self.device)
         return sdp_ts, p_ts
 
     @abstractmethod
@@ -238,9 +237,9 @@ class NeRFModel(ABC):
         if not self.trained:
             self.train()
         # 重建网格构建
-        step = self.vol_length / recon_size
-        point_start = - self.vol_length / 2 + step / 2
-        point_end = self.vol_length / 2 - step / 2
+        step = 1.0 / recon_size
+        point_start = step / 2
+        point_end = 1.0 - step / 2
         grids = [torch.linspace(point_start, point_end, recon_size, device=self.device)
                  for _ in range(self.dim)]
         mesh = torch.meshgrid(*grids, indexing='ij')

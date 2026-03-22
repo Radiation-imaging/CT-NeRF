@@ -64,9 +64,7 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         features_per_level = 2,
         log2_hashmap_size = 16,
         base_resolution = 16,
-        per_level_scale = 1.5,
-        bound_min = -1.0,
-        bound_max = 1.0
+        per_level_scale = 1.5
     ):
         super().__init__(dim)
         # 参数存储
@@ -75,9 +73,6 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         self.hashmap_size = 2 ** log2_hashmap_size
         self.base_resolution = base_resolution
         self.per_level_scale = per_level_scale
-        # 坐标范围
-        self.bound_min = bound_min
-        self.bound_max = bound_max
         # hash 表参数
         table_shape = (
             levels * self.hashmap_size,
@@ -111,35 +106,8 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
             primes = torch.tensor([1, 2654435761, 805459861], dtype=torch.int64)
         self.register_buffer("primes", primes)
 
-    def _normalize(self, x: Tensor) -> Tensor:
-        "将输入坐标归一化到 [0,1]"
-        if isinstance(self.bound_min, float):
-            x = (x - self.bound_min) / (self.bound_max - self.bound_min)
-        elif isinstance(self.bound_min, (list, tuple, Tensor)):
-            bound_min = torch.as_tensor(
-                self.bound_min, dtype=x.dtype, device=x.device
-            )
-            bound_max = torch.as_tensor(
-                self.bound_max, dtype=x.dtype, device=x.device
-            )
-            if bound_min.shape != bound_max.shape:
-                raise ValueError("bound_min and bound_max must have same shape")
-            if bound_min.numel() != x.shape[-1]:
-                raise ValueError(
-                    f"dimension mismatch: bound has {bound_min.numel()} dims "
-                    f"but x has {x.shape[-1]}"
-                )
-            x = (x - bound_min) / (bound_max - bound_min)
-        else:
-            raise TypeError(
-                f"the types of bound_min ({type(self.bound_min)}) and "
-                f"bound_max ({self.bound_max}) are not supported"
-            )
-        return torch.clamp(x, 0.0, 1.0)
-
     def embed(self, x: Tensor) -> Tensor:
         "把坐标映射为 hash 编码"
-        x = self._normalize(x)
         out = HashGridFunction.apply(
             x,
             self.hash_tables,
@@ -163,7 +131,5 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
             "features_per_level": self.features_per_level,
             "base_resolution": self.base_resolution,
             "per_level_scale": self.per_level_scale,
-            "hashmap_size": self.hashmap_size,
-            "bound_min": self.bound_min,
-            "bound_max": self.bound_max
+            "hashmap_size": self.hashmap_size
         }
