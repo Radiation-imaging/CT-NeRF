@@ -131,12 +131,15 @@ class NeRFModel(ABC):
             sdp_ts : Tensor, shape (m, 2*dim)
                 筛选后的置于区域边界的源与探测器的坐标
             p_ts : Tensor, shape (m, )
-                筛选后的投影数据
+                筛选后的投影数据, 用射线长度做归一化
         """
+        dim = region.shape[0]
         sdp_np, mask = self._adjust_to_the_boundary(region, src_det_position)
+        # 交线长度
+        rays_len = np.linalg.norm(sdp_np[mask,:dim] - sdp_np[mask,dim:], axis=1)
         # 转化为 Tensor
         sdp_ts = torch.as_tensor(sdp_np[mask], dtype=torch.float32, device=self.device)
-        p_ts = torch.as_tensor(projection[mask], dtype=torch.float32, device=self.device)
+        p_ts = torch.as_tensor(projection[mask] / rays_len, dtype=torch.float32, device=self.device)
         return sdp_ts, p_ts
 
     @abstractmethod
@@ -211,10 +214,7 @@ class NeRFModel(ABC):
             # 前向投影
             pts = rays_batch.view(ray_batch * num_sample, -1)
             mu = self.nerf(pts).view(ray_batch, num_sample)
-            # 使用射线真实长度作归一化
-            rays_len = torch.norm(rays_batch[:, -1, :] - rays_batch[:, 0, :], dim=1)
-            ds = rays_len[:, None] / num_sample
-            proj_pred = (mu * ds).sum(dim=1)
+            proj_pred = mu.mean(dim=1)
             # 损失计算
             loss = torch.nn.functional.mse_loss(proj_pred, proj_batch)
             loss_list.append(loss.item())
@@ -271,7 +271,7 @@ class NeRFModel(ABC):
 class NeRFModel2D(NeRFModel):
     "2D NeRF 模型"
     def __init__(self, vol_length, src_det_position, projection,
-                 model_name="classic", encoder_name="position", model_path=None,
+                 model_name="tiny", encoder_name="hash", model_path=None,
                  model_kwargs=None, encoder_kwargs=None):
         if encoder_kwargs is None:
             encoder_kwargs = {}
@@ -295,7 +295,7 @@ class NeRFModel2D(NeRFModel):
 class NeRFModel3D(NeRFModel):
     "3D NeRF 模型"
     def __init__(self, vol_length, vol_height, src_det_position, projection,
-                 model_name="classic", encoder_name="position", model_path=None,
+                 model_name="tiny", encoder_name="hash", model_path=None,
                  model_kwargs=None, encoder_kwargs=None):
         if encoder_kwargs is None:
             encoder_kwargs = {}
