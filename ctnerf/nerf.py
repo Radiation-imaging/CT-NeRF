@@ -1,5 +1,6 @@
 "NeRF 神经网络封装"
 
+import bisect
 import h5py
 import numpy as np
 import torch
@@ -196,41 +197,104 @@ class NeRFModel():
         rays = src[:, None, :] + (det - src)[:, None, :] * t[:, :, None]
         return rays
 
-    def train(self, lr_init=3e-4, epoch=10000, ray_batch=2048, num_sample=1024,
-              model_path=None, config_path=None):
+    def train(
+            self,
+            epoch=10000,
+            lr_init=1e-3,
+            ray_batch_init=256,
+            num_sample_init=256,
+            ema_decay=0.9,
+            gamma=2,
+            model_path=None,
+            config_path=None
+        ):
         """
         模型训练
 
         Arguments
         ---------
-        lr : float
-            学习率
-        epoch : int
-            训练轮数
-        ray_batch : int
-            每轮选取射线数目
-        num_sample : int
-            每条射线采样点数目
-        model_path : str
-            模型参数保存位置, 为 None 则不保存
+            epoch : int
+                训练轮数
+            lr_init : float
+                初始学习率
+            ray_batch_init : int
+                初始每轮选取射线数目
+            num_sample_init : int
+                初始每条射线采样点数目
+            ema_decay : float
+                EMA 衰减系数
+            gamma : float
+                对高 loss 射线的着重采样程度
+            model_path : str
+                网络模型参数保存位置, 为 None 则不保存
+            config_path : str
+                模型结构参数保存位置, 为 None 则不保存
         """
         # 优化器设置
         opt = torch.optim.Adam(self.nerf.parameters(), lr=lr_init)
-        scheduler = torch.optim.lr_scheduler.LambdaLR(
-            opt,
-            lr_lambda=lambda step: 0.1 ** (step / epoch)
-        )
         # 总投影线数目
         total_ray_num = self.projection.shape[0]
+        # 记录每条射线的 loss
+        ray_loss_buffer = torch.zeros(total_ray_num, device=self.device)
+        # 动态调度系列函数
+        phase_edges = [0.0, 0.1, 0.5, 0.75]
+        hard_ratios = [0.0, 0.2, 0.5, 0.95]
+        def get_phase(t):
+            "获取当前所处的阶段"
+            return bisect.bisect_right(phase_edges, t)
+        def lr_schedule(t):
+            "获取当前的 learning_rate, 第一阶段为常数, 后续指数衰减"
+            t1 = phase_edges[1]
+            t3 = phase_edges[3]
+            if t < t1:
+                return lr_init
+            if t < t3:
+                return lr_init * (0.1 ** ((t - t1) / (t3 - t1)))
+            return lr_init * 0.1 * (0.1 ** ((t - t3) / (1.0 - t3)))
+        def ray_batch_schedule(t):
+            "获取当前的 ray_batch, 第一阶段为常数, 后续线性减少至 1/4"
+            t1 = phase_edges[1]
+            if t < t1:
+                return ray_batch_init
+            return int(ray_batch_init * (1 - 0.75 * (t - t1) / (1.0 - t1)))
+        def num_sample_schedule(ray_batch_t):
+            "获取当前的 num_sample, 保持与 ray_batch 的乘积为常数"
+            return int(num_sample_init * ray_batch_init / ray_batch_t)
+        def hard_ratio_schedule(t):
+            "获取当前对大 loss 射线的重视比例"
+            return hard_ratios[bisect.bisect_right(phase_edges, t) - 1]
         # 进度条设置
         progress_bar = trange(epoch, desc="Training")
         # 训练过程
         loss_list = []
-        for _ in progress_bar:
+        for step in progress_bar:
+            # 获取当前的训练参数
+            t = step / epoch
+            phase = get_phase(t)
+            lr = lr_schedule(t)
+            ray_batch = ray_batch_schedule(t)
+            num_sample = num_sample_schedule(ray_batch)
+            hard_ratio = hard_ratio_schedule(t)
+            # 更新学习率
+            for param_group in opt.param_groups:
+                param_group['lr'] = lr
             # 开始训练
             opt.zero_grad()
-            # 随机选取射线
-            idx = torch.randint(0, total_ray_num, (ray_batch,), device=self.device)
+            # 采样概率
+            prob = ray_loss_buffer ** gamma
+            prob = prob / prob.sum()
+            # 重点采样与随机采样的射线数
+            hard_num = int(ray_batch * hard_ratio)
+            uniform_num = ray_batch - hard_num
+            # 随机采样
+            idx_uniform = torch.randint(0, total_ray_num, (uniform_num,), device=self.device)
+            if hard_num > 0:
+                # 重点采样
+                idx_hard = torch.multinomial(prob, hard_num, replacement=True)
+                idx = torch.cat([idx_uniform, idx_hard], dim=0)
+            else:
+                idx = idx_uniform
+            # 投影选取
             proj_batch = self.projection[idx]
             # 射线采样点生成
             rays_batch = self._sample_rays_from_idx(idx, num_sample)
@@ -239,24 +303,40 @@ class NeRFModel():
             mu = self.nerf(pts).view(ray_batch, num_sample)
             proj_pred = mu.mean(dim=1)
             # 损失计算
+            ray_loss = (proj_pred - proj_batch).abs()
             loss = torch.nn.functional.mse_loss(proj_pred, proj_batch)
             loss_list.append(loss.item())
+            # 更新每条射线的 loss
+            with torch.no_grad():
+                ray_loss_buffer[idx] = (
+                    ema_decay * ray_loss_buffer[idx]
+                    + (1 - ema_decay) * ray_loss
+                )
             # 反向传播
             loss.backward()
             opt.step()
-            scheduler.step()
             progress_bar.set_postfix(
                 loss=f"{loss.item():.4e}",
-                lr=f"{opt.param_groups[0]['lr']:.2e}"
+                lr=f"{lr:.2e}",
+                ray_batch=ray_batch,
+                num_sample=num_sample,
+                phase=phase
             )
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
         if config_path is not None:
-            self.save_config(config_path, lr_init, epoch, ray_batch, num_sample, loss_list)
+            self.save_config(config_path, loss_list, {
+                    "epoch": epoch,
+                    "lr_init": lr_init,
+                    "ray_batch_init": ray_batch_init,
+                    "num_sample_init": num_sample_init,
+                    "ema_decay": ema_decay,
+                    "gamma": gamma
+                })
         self.trained = True
 
-    def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024):
+    def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024, threshold=1e-6):
         """
         计算每个射线的投影 loss, 并将其反投影到体素网格上, 得到体素 loss 分布
 
@@ -304,8 +384,13 @@ class NeRFModel():
                 proj_pred = mu.mean(dim=1)
                 # 损失计算
                 loss_per_ray = (proj_pred - proj_batch)**2
-                loss_per_point = loss_per_ray.repeat_interleave(num_sample) / num_sample
-                # 将每条射线的 loss 分配到体素网格
+                # 筛选 loss 较大的射线
+                ray_mask = loss_per_ray > threshold
+                if ray_mask.sum() == 0:
+                    continue
+                loss_per_ray = loss_per_ray[ray_mask]
+                pts = pts.view(len(idx), num_sample, -1)[ray_mask].reshape(-1, self.dim)
+                # 把采样点映射到到体素网格
                 idx_grid = torch.floor(pts * scale).long()
                 for d in range(self.dim):
                     idx_grid[:, d].clamp_(0, vol_shape[d] - 1)
@@ -314,6 +399,7 @@ class NeRFModel():
                 for d in range(1, self.dim):
                     linear_idx = linear_idx * vol_shape[d] + idx_grid[:, d]
                 # 累积 loss 到体素
+                loss_per_point = loss_per_ray.repeat_interleave(num_sample) / num_sample
                 voxel_loss.index_add_(0, linear_idx, loss_per_point)
                 voxel_count.index_add_(0, linear_idx, torch.ones_like(loss_per_point))
         # 归一化每个 voxel 的平均 loss
@@ -362,16 +448,14 @@ class NeRFModel():
         rec = torch.cat(rec_list, dim=0).view(*recon_shape).cpu().numpy()
         return rec
 
-    def save_config(self, path, lr_init, epoch, ray_batch, num_sample, loss):
+    def save_config(self, path, loss, train_kwargs: dict):
         "保存模型参数与训练过程的信息"
         with h5py.File(path, "w") as f:
             # 模型参数
             for key, value in self.nerf.get_config().items():
                 f.attrs[key] = value
             # 训练参数
-            f.attrs["lr_init"] = lr_init
-            f.attrs["epoch"] = epoch
-            f.attrs["ray_batch"] = ray_batch
-            f.attrs["num_sample"] = num_sample
+            for key, value in train_kwargs.items():
+                f.attrs[key] = value
             # loss
             f.create_dataset("loss", data=np.array(loss))
