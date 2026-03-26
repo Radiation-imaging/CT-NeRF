@@ -13,20 +13,27 @@ class TinyNeRF(NeRF):
         self.depth = depth
         self.width = width
         input_dim = self.encoder.get_input_dim()
+        # 网络结构
         self.net = nn.Sequential(
             nn.Linear(input_dim, width),
-            nn.ReLU(),
+            nn.LeakyReLU(0.1),
             *[layer
               for _ in range(depth - 1)
-              for layer in (nn.Linear(width, width), nn.ReLU())
+              for layer in (nn.Linear(width, width), nn.LeakyReLU(0.1))
             ],
-            nn.Linear(width, 1)
+            nn.Linear(width, 1),
+            nn.Softplus(beta=10)
         )
+        # 初始化参数
+        for m in self.net:
+            if isinstance(m, nn.Linear):
+                nn.init.kaiming_normal_(m.weight, a=0.1)
+                nn.init.constant_(m.bias, 0.1)
 
     def forward(self, x:Tensor):
         "前向传播"
         x = self.encoder.embed(x)
-        return nn.functional.relu(self.net(x))  # 保证非负密度
+        return self.net(x)
 
     def get_config(self):
         "获取模型参数"
