@@ -256,6 +256,72 @@ class NeRFModel():
             self.save_config(config_path, lr_init, epoch, ray_batch, num_sample, loss_list)
         self.trained = True
 
+    def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024):
+        """
+        计算每个射线的投影 loss, 并将其反投影到体素网格上, 得到体素 loss 分布
+
+        Arguments
+        ---------
+        vol_shape : int | ndarray, shape (dim, ) | list, len = dim
+            指定体素网格的分辨率, 如果为 int, 则表示每个维度的分辨率相同
+        ray_batch : int
+            每轮选取射线数目
+        num_sample : int
+            每条射线采样点数目
+
+        Returns
+        -------
+        voxel_loss : np.ndarray, shape vol_shape
+            体素 loss 分布
+        """
+        # 体素网格
+        if np.isscalar(vol_shape):
+            vol_shape = tuple(np.full(self.dim, int(vol_shape)))
+        else:
+            vol_shape = np.asarray(vol_shape, dtype=int)
+            if vol_shape.shape != (self.dim,):
+                raise ValueError(f"vol_shape.shape must be ({self.dim},)")
+            vol_shape = tuple(vol_shape)
+        scale = torch.tensor(vol_shape, device=self.device)
+        # 总投影线数目
+        total_ray_num = self.projection.shape[0]
+        # 初始化体素 loss 累积数组
+        num_voxels = int(np.prod(vol_shape))
+        voxel_loss = torch.zeros(num_voxels, device=self.device)
+        voxel_count = torch.zeros(num_voxels, device=self.device)
+        # 遍历所有射线
+        with torch.no_grad():
+            for start in trange(0, total_ray_num, ray_batch, desc="Computing voxel loss"):
+                # 按序选取射线
+                end = min(start + ray_batch, total_ray_num)
+                idx = torch.arange(start, end, device=self.device)
+                proj_batch = self.projection[idx]
+                # 射线采样点生成
+                rays_batch = self._sample_rays_from_idx(idx, num_sample)
+                # 前向投影
+                pts = rays_batch.view(len(idx) * num_sample, -1)
+                mu = self.nerf(pts).view(len(idx), num_sample)
+                proj_pred = mu.mean(dim=1)
+                # 损失计算
+                loss_per_ray = (proj_pred - proj_batch)**2
+                loss_per_point = loss_per_ray.repeat_interleave(num_sample) / num_sample
+                # 将每条射线的 loss 分配到体素网格
+                idx_grid = torch.floor(pts * scale).long()
+                for d in range(self.dim):
+                    idx_grid[:, d].clamp_(0, vol_shape[d] - 1)
+                # 转化为线性索引
+                linear_idx = idx_grid[:, 0]
+                for d in range(1, self.dim):
+                    linear_idx = linear_idx * vol_shape[d] + idx_grid[:, d]
+                # 累积 loss 到体素
+                voxel_loss.index_add_(0, linear_idx, loss_per_point)
+                voxel_count.index_add_(0, linear_idx, torch.ones_like(loss_per_point))
+        # 归一化每个 voxel 的平均 loss
+        mask = voxel_count > 0
+        voxel_loss[mask] /= voxel_count[mask]
+        voxel_loss_np = voxel_loss.reshape(vol_shape).cpu().numpy()
+        return voxel_loss_np
+
     def reconstruct(self, recon_shape, batch=65536):
         """
         重建图像
