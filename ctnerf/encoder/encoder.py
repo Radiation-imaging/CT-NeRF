@@ -22,6 +22,6 @@ class Encoder(ABC):
     def get_config(self) -> dict:
         "获取编码器参数"
         return {
-            "encoder_name": self.name,
+            "name": self.name,
             "dim": self.dim
         }

@@ -448,14 +448,22 @@ class NeRFModel():
         rec = torch.cat(rec_list, dim=0).view(*recon_shape).cpu().numpy()
         return rec
 
+    def _write_dict_to_h5(self, group: h5py.Group, d: dict):
+        for k, v in d.items():
+            if isinstance(v, dict):
+                sub = group.create_group(k)
+                self._write_dict_to_h5(sub, v)
+            else:
+                group.attrs[k] = v
+
     def save_config(self, path, loss, train_kwargs: dict):
         "保存模型参数与训练过程的信息"
         with h5py.File(path, "w") as f:
             # 模型参数
-            for key, value in self.nerf.get_config().items():
-                f.attrs[key] = value
+            g_model = f.create_group("model")
+            self._write_dict_to_h5(g_model, self.nerf.get_config())
             # 训练参数
-            for key, value in train_kwargs.items():
-                f.attrs[key] = value
+            g_train = f.create_group("train")
+            self._write_dict_to_h5(g_train, train_kwargs)
             # loss
-            f.create_dataset("loss", data=np.array(loss))
+            g_train.create_dataset("loss", data=np.array(loss))

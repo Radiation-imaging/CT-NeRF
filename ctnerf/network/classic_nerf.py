@@ -35,8 +35,10 @@ class ClassicNeRF(NeRF):
 
     def get_config(self):
         "获取模型参数"
-        return super().get_config() | {
+        config = super().get_config()
+        config["network"].update({
             "depth": self.depth,
             "width": self.width,
             "skips": self.skips
-        }
+        })
+        return config

@@ -13,8 +13,12 @@ class NeRF(nn.Module, ABC):
         self.encoder = encoder
 
     @abstractmethod
-    def get_config(self) -> dict:
+    def get_config(self) -> dict[str, dict]:
         "获取模型参数"
-        return self.encoder.get_config() | {
-            "model_name": self.name
+        config = {
+            "encoder": self.encoder.get_config(),
+            "network": {
+                "name": self.name
+            }
         }
+        return config
