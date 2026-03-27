@@ -118,6 +118,7 @@ class HashGridEncoder(Encoder, nn.Module):
 
     def get_config(self) -> dict:
         return {
+            "encoder_name": "hash",
             "levels": self.levels,
             "features_per_level": self.features_per_level,
             "base_resolution": self.base_resolution,

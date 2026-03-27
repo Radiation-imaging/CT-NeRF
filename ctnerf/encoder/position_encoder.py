@@ -27,5 +27,6 @@ class PositionEncoder(Encoder):
     def get_config(self) -> dict:
         "获取编码器参数"
         return {
+            "encoder_name": "position",
             "L": self.l 
         }

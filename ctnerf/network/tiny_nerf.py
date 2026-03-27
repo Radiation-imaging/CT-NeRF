@@ -38,6 +38,7 @@ class TinyNeRF(NeRF):
     def get_config(self):
         "获取模型参数"
         return self.encoder.get_config() | {
+            "model_name": "tiny",
             "depth": self.depth,
             "width": self.width
         }

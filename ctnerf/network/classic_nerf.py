@@ -36,6 +36,7 @@ class ClassicNeRF(NeRF):
     def get_config(self):
         "获取模型参数"
         return self.encoder.get_config() | {
+            "model_name": "classic",
             "depth": self.depth,
             "width": self.width,
             "skips": self.skips
