@@ -10,7 +10,7 @@ from nerf.encoder.encoder import Encoder
 class ClassicNeRF(NeRF):
     "经典的 NeRF 神经网络"
     def __init__(self, encoder: Encoder, depth=8, skips=[4], width=128):
-        super().__init__(encoder)
+        super().__init__("classic", encoder)
         self.depth = depth
         self.width = width
         self.skips = skips
@@ -35,8 +35,7 @@ class ClassicNeRF(NeRF):
 
     def get_config(self):
         "获取模型参数"
-        return self.encoder.get_config() | {
-            "model_name": "classic",
+        return super().get_config() | {
             "depth": self.depth,
             "width": self.width,
             "skips": self.skips

@@ -66,7 +66,7 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         base_resolution = 16,
         per_level_scale = 1.5
     ):
-        super().__init__(dim)
+        super().__init__("hash_cuda", dim)
         # 参数存储
         self.levels = levels
         self.features_per_level = features_per_level
@@ -126,8 +126,7 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         return self.levels * self.features_per_level
 
     def get_config(self) -> dict:
-        return {
-            "encoder_name": "hash_cuda",
+        return super().get_config() | {
             "levels": self.levels,
             "features_per_level": self.features_per_level,
             "base_resolution": self.base_resolution,

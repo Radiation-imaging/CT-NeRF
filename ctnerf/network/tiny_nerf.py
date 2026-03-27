@@ -9,7 +9,7 @@ from nerf.encoder.encoder import Encoder
 class TinyNeRF(NeRF):
     "小型的 NeRF 神经网络"
     def __init__(self, encoder: Encoder, depth=2, width=64):
-        super().__init__(encoder)
+        super().__init__("tiny", encoder)
         self.depth = depth
         self.width = width
         input_dim = self.encoder.get_input_dim()
@@ -37,8 +37,7 @@ class TinyNeRF(NeRF):
 
     def get_config(self):
         "获取模型参数"
-        return self.encoder.get_config() | {
-            "model_name": "tiny",
+        return super().get_config() | {
             "depth": self.depth,
             "width": self.width
         }

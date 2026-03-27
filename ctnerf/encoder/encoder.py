@@ -5,8 +5,9 @@ from torch import Tensor
 
 class Encoder(ABC):
     "编码器"
-    def __init__(self, dim):
+    def __init__(self, name, dim):
         super().__init__()
+        self.name = name
         self.dim = dim
 
     @abstractmethod
@@ -20,3 +21,7 @@ class Encoder(ABC):
     @abstractmethod
     def get_config(self) -> dict:
         "获取编码器参数"
+        return {
+            "encoder_name": self.name,
+            "dim": self.dim
+        }

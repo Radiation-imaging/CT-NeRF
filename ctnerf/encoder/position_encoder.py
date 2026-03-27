@@ -9,7 +9,7 @@ from nerf.encoder.encoder import Encoder
 class PositionEncoder(Encoder):
     "位置编码器, 使用 Fourier 频率编码"
     def __init__(self, dim, l=10):
-        super().__init__(dim)
+        super().__init__("position", dim)
         self.l = l
 
     def embed(self, x: Tensor) -> Tensor:
@@ -26,7 +26,7 @@ class PositionEncoder(Encoder):
 
     def get_config(self) -> dict:
         "获取编码器参数"
-        return {
+        return super().get_config() | {
             "encoder_name": "position",
             "L": self.l 
         }
