@@ -32,7 +32,7 @@ class NeRFModel():
         "hash_cuda": HashGridEncoderCUDA
     }
 
-    def __init__(self, vol_region, src_det_position, projection,
+    def __init__(self, vol_region, src_det_position, projection, tensor=False,
                 model_name="tiny", encoder_name="hash", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
         """
@@ -82,9 +82,13 @@ class NeRFModel():
             self.nerf.load_state_dict(torch.load(model_path, map_location=self.device))
             self.trained = True
         # 载入成像系统数据与投影
-        self.src_det_position, self.projection = self._select_rays(
-            vol_region, src_det_position, projection
-        )
+        if tensor:
+            self.src_det_position: Tensor = src_det_position
+            self.projection: Tensor = projection
+        else:
+            self.src_det_position, self.projection = self._select_rays(
+                vol_region, src_det_position, projection
+            )
 
     def _adjust_to_the_boundary(self, region, src_det_position):
         """
@@ -415,7 +419,7 @@ class NeRFModel():
             })
         self.trained = True
 
-    def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024, threshold=1e-6):
+    def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024, threshold=3e-4):
         """
         计算每个射线的投影 loss, 并将其反投影到体素网格上, 得到体素 loss 分布
 
@@ -441,13 +445,11 @@ class NeRFModel():
             if vol_shape.shape != (self.dim,):
                 raise ValueError(f"vol_shape.shape must be ({self.dim},)")
             vol_shape = tuple(vol_shape)
-        scale = torch.tensor(vol_shape, device=self.device)
         # 总投影线数目
         total_ray_num = self.projection.shape[0]
-        # 初始化体素 loss 累积数组
-        num_voxels = int(np.prod(vol_shape))
-        voxel_loss = torch.zeros(num_voxels, device=self.device)
-        voxel_count = torch.zeros(num_voxels, device=self.device)
+        # 结果记录
+        src_det_position_list = []
+        loss_list = []
         # 遍历所有射线
         with torch.no_grad():
             for start in trange(0, total_ray_num, ray_batch, desc="Computing voxel loss"):
@@ -456,36 +458,34 @@ class NeRFModel():
                 idx = torch.arange(start, end, device=self.device)
                 proj_batch = self.projection[idx]
                 # 射线采样点生成
-                rays_batch = self._sample_rays_from_idx(idx, num_sample)
+                rays_batch = self._sample_rays_from_idx(idx, num_sample, False)
                 # 前向投影
                 pts = rays_batch.view(len(idx) * num_sample, -1)
                 mu = self.nerf(pts).view(len(idx), num_sample)
                 proj_pred = mu.mean(dim=1)
                 # 损失计算
-                loss_per_ray = (proj_pred - proj_batch)**2
+                loss_per_ray = proj_pred - proj_batch
                 # 筛选 loss 较大的射线
-                ray_mask = loss_per_ray > threshold
+                ray_mask = loss_per_ray.abs() > threshold
                 if ray_mask.sum() == 0:
                     continue
-                loss_per_ray = loss_per_ray[ray_mask]
-                pts = pts.view(len(idx), num_sample, -1)[ray_mask].reshape(-1, self.dim)
-                # 把采样点映射到到体素网格
-                idx_grid = torch.floor(pts * scale).long()
-                for d in range(self.dim):
-                    idx_grid[:, d].clamp_(0, vol_shape[d] - 1)
-                # 转化为线性索引
-                linear_idx = idx_grid[:, 0]
-                for d in range(1, self.dim):
-                    linear_idx = linear_idx * vol_shape[d] + idx_grid[:, d]
-                # 累积 loss 到体素
-                loss_per_point = loss_per_ray.repeat_interleave(num_sample) / num_sample
-                voxel_loss.index_add_(0, linear_idx, loss_per_point)
-                voxel_count.index_add_(0, linear_idx, torch.ones_like(loss_per_point))
-        # 归一化每个 voxel 的平均 loss
-        mask = voxel_count > 0
-        voxel_loss[mask] /= voxel_count[mask]
-        voxel_loss_np = voxel_loss.reshape(vol_shape).cpu().numpy()
-        return voxel_loss_np
+                src_det_position_list.append((self.src_det_position[idx])[ray_mask])
+                loss_list.append(loss_per_ray[ray_mask])
+        # 拼接所有数据
+        src_det_position = torch.cat(src_det_position_list, dim=0)
+        loss = torch.cat(loss_list, dim=0)
+        # 使用 NeRF 来重建体素 loss 分布
+        vol_loss_nerf = NeRFModel(
+            None, src_det_position, loss, tensor=True,
+            model_name="tiny", encoder_name="hash_cuda",
+            model_kwargs={"last_activation": None}
+        )
+        vol_loss_nerf.train_easy(epoch=2000)
+        vol_loss = np.abs(vol_loss_nerf.reconstruct(vol_shape))
+        # 以最大值的一半为界, 其余位置归为 0
+        vol_loss_threshold = vol_loss.max() / 2
+        vol_loss[vol_loss < vol_loss_threshold] = 0
+        return vol_loss
 
     def reconstruct(self, recon_shape, batch=65536):
         """
