@@ -327,13 +327,87 @@ class NeRFModel():
             torch.save(self.nerf.state_dict(), model_path)
         if config_path is not None:
             self.save_config(config_path, loss_list, {
-                    "epoch": epoch,
-                    "lr_init": lr_init,
-                    "ray_batch_init": ray_batch_init,
-                    "num_sample_init": num_sample_init,
-                    "ema_decay": ema_decay,
-                    "gamma": gamma
-                })
+                "epoch": epoch,
+                "lr_init": lr_init,
+                "ray_batch_init": ray_batch_init,
+                "num_sample_init": num_sample_init,
+                "ema_decay": ema_decay,
+                "gamma": gamma
+            })
+        self.trained = True
+
+    def train_easy(
+            self,
+            epoch=10000,
+            lr_init=1e-3,
+            ray_batch=256,
+            num_sample=256,
+            model_path=None,
+            config_path=None
+        ):
+        """
+        模型训练 (简单版)
+
+        Arguments
+        ---------
+            epoch : int
+                训练轮数
+            lr_init : float
+                初始学习率
+            ray_batch : int
+                每轮选取射线数目
+            num_sample : int
+                每条射线采样点数目
+            model_path : str
+                网络模型参数保存位置, 为 None 则不保存
+            config_path : str
+                模型结构参数保存位置, 为 None 则不保存
+        """
+        # 优化器设置
+        opt = torch.optim.Adam(self.nerf.parameters(), lr=lr_init)
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            opt,
+            lr_lambda=lambda step: 0.1 ** (step / epoch)
+        )
+        # 总投影线数目
+        total_ray_num = self.projection.shape[0]
+        # 进度条设置
+        progress_bar = trange(epoch, desc="Training")
+        # 训练过程
+        loss_list = []
+        for _ in progress_bar:
+            # 开始训练
+            opt.zero_grad()
+            # 随机选取射线
+            idx = torch.randint(0, total_ray_num, (ray_batch,), device=self.device)
+            proj_batch = self.projection[idx]
+            # 射线采样点生成
+            rays_batch = self._sample_rays_from_idx(idx, num_sample)
+            # 前向投影
+            pts = rays_batch.view(ray_batch * num_sample, -1)
+            mu = self.nerf(pts).view(ray_batch, num_sample)
+            proj_pred = mu.mean(dim=1)
+            # 损失计算
+            loss = torch.nn.functional.mse_loss(proj_pred, proj_batch)
+            loss_list.append(loss.item())
+            # 反向传播
+            loss.backward()
+            opt.step()
+            scheduler.step()
+            progress_bar.set_postfix(
+                loss=f"{loss.item():.4e}",
+                lr=f"{opt.param_groups[0]['lr']:.2e}"
+            )
+        # 结果保存
+        if model_path is not None:
+            torch.save(self.nerf.state_dict(), model_path)
+        if config_path is not None:
+            self.save_config(config_path, loss_list, {
+                "epoch": epoch,
+                "lr_init": lr_init,
+                "ray_batch": ray_batch,
+                "num_sample": num_sample
+            })
         self.trained = True
 
     def compute_voxel_loss(self, vol_shape, ray_batch=1024, num_sample=1024, threshold=1e-6):
