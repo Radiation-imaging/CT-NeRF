@@ -170,7 +170,7 @@ class NeRFModel():
                                dtype=torch.float32, device=self.device)
         return sdp_ts, p_ts
 
-    def _sample_rays_from_idx(self, idx: Tensor, num_sample):
+    def _sample_rays_from_idx(self, idx: Tensor, num_sample, jittered=True):
         """
         动态射线采样.
         
@@ -180,6 +180,8 @@ class NeRFModel():
             射线编号
         num_sample : int
             每条射线采样点数目
+        jittered : bool
+            是否启动抖动采样, 默认为 True
         
         Returns
         -------
@@ -191,8 +193,11 @@ class NeRFModel():
         src = src_det_chosen[:, :self.dim]
         det = src_det_chosen[:, self.dim:2*self.dim]
         # 参数值
-        t = (torch.arange(num_sample, device=self.device)[None, :] +
-             torch.rand(len(idx), num_sample, device=self.device)) / num_sample
+        if jittered:
+            t = (torch.arange(num_sample, device=self.device)[None, :] +
+                torch.rand(len(idx), num_sample, device=self.device)) / num_sample
+        else:
+            t = torch.arange(num_sample, device=self.device)[None, :] / num_sample
         # 坐标计算
         rays = src[:, None, :] + (det - src)[:, None, :] * t[:, :, None]
         return rays
