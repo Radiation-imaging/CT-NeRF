@@ -34,7 +34,7 @@ class NeRFModel():
     }
 
     def __init__(self, vol_region, src_det_position, projection, tensor=False,
-                model_name="tiny", encoder_name="hash", model_path=None,
+                model_name="tiny", encoder_name="hash_cuda", model_path=None,
                 model_kwargs=None, encoder_kwargs=None):
         """
         构造 NeRF 模型
@@ -53,7 +53,7 @@ class NeRFModel():
             model_name : {"classic", "tiny"}, optional
                 指定选用的 NeRF 网络结构, 默认值为 "tiny"
             encoder_name : {"position", "hash", "hash_cuda"}, optional
-                指定选用的编码器, 默认值为 "hash"
+                指定选用的编码器, 默认值为 "hash_cuda"
             model_path : str | Path, optional
                 模型参数的载入路径, 默认值为 None, 即无初始参数
             model_kwargs : dict, optional
