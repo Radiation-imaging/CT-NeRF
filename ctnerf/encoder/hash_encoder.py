@@ -24,6 +24,7 @@ class HashGridEncoder(Encoder, nn.Module):
         # 参数存储
         self.levels = levels
         self.features_per_level = features_per_level
+        self.log2_hashmap_size = log2_hashmap_size
         self.hashmap_size = 2 ** log2_hashmap_size
         self.base_resolution = base_resolution
         self.per_level_scale = per_level_scale
@@ -122,5 +123,5 @@ class HashGridEncoder(Encoder, nn.Module):
             "features_per_level": self.features_per_level,
             "base_resolution": self.base_resolution,
             "per_level_scale": self.per_level_scale,
-            "hashmap_size": self.hashmap_size
+            "log2_hashmap_size": self.log2_hashmap_size
         }

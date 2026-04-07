@@ -394,6 +394,7 @@ class NeRFModel():
             torch.save(self.nerf.state_dict(), model_path)
         if config_path is not None:
             self.save_config(config_path, loss_list, {
+                "model_path": model_path or "",
                 "epoch": epoch,
                 "phase_edges": phase_edges,
                 "lrs": lrs,
