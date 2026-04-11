@@ -33,23 +33,22 @@ class NeRFModel():
         "hash_cuda": HashGridEncoderCUDA
     }
 
-    def __init__(self, vol_region, src_det_position, projection, tensor=False,
-                model_name="tiny", encoder_name="hash_cuda", model_path=None,
-                model_kwargs=None, encoder_kwargs=None):
+    def __init__(
+            self,
+            dim,
+            model_name="tiny",
+            encoder_name="hash_cuda",
+            model_path=None,
+            model_kwargs=None,
+            encoder_kwargs=None
+        ):
         """
         构造 NeRF 模型
 
         Arguments
         ---------
-            vol_region : ndarray, shape (dim, 2)
-                待重建物体所在区域
-            src_det_position : ndarray, shape (n, 2*dim)
-                源与探测器的坐标
-                第一维顺序与 projection 相对应
-                第二维顺序按照 [sx, sy (,sz), dx, dy (,dz)] 排布
-            projection : ndarray, shape (n, )
-                投影数据(log)
-                顺序与 src_det_position 相对应
+            dim : int
+                NeRF 模型的维度
             model_name : {"classic", "tiny"}, optional
                 指定选用的 NeRF 网络结构, 默认值为 "tiny"
             encoder_name : {"position", "hash", "hash_cuda"}, optional
@@ -62,8 +61,8 @@ class NeRFModel():
                 编码器参数, 默认值为 None 
         """
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        # 读取维度信息
-        self.dim = src_det_position.shape[1] // 2
+        # 维度
+        self.dim = dim
         # 载入编码器
         encoder = None
         if encoder_name in self.encoder_registry:
@@ -76,16 +75,40 @@ class NeRFModel():
         # 载入网络模型
         if model_name not in self.model_registry:
             raise ValueError(f"Unknown model: {model_name}")
-        self.nerf :NeRF = self.model_registry[model_name](
+        self.nerf: NeRF = self.model_registry[model_name](
             encoder, **(model_kwargs or {})).to(self.device)
         self.trained = False
         if model_path is not None:
             self.nerf.load_state_dict(torch.load(model_path, map_location=self.device))
             self.trained = True
+        # 数据声明
+        self.src_det_position: Tensor = None
+        self.projection: Tensor = None
+
+    def load_projection(self, src_det_position, projection, tensor=False, vol_region=None):
+        """
+        载入射线源探测器位置与投影数据为 Tensor
+        
+        Arguments
+        ---------
+            src_det_position : ndarray, shape (n, 2*dim)
+                源与探测器的坐标
+                第一维顺序与 projection 相对应
+                第二维顺序按照 [sx, sy (,sz), dx, dy (,dz)] 排布
+            projection : ndarray, shape (n, )
+                投影数据(log)
+                顺序与 src_det_position 相对应
+            tensor : bool
+                表示所传入的数据是否为 Tensor:
+                    - 若为 True, 则直接导入
+                    - 若为 False, 则需要通过 vol_region 作为区域边界处理后导入
+            vol_region : ndarray, shape (dim, 2)
+                待重建物体所在区域
+        """
         # 载入成像系统数据与投影
         if tensor:
-            self.src_det_position: Tensor = src_det_position
-            self.projection: Tensor = projection
+            self.src_det_position = src_det_position
+            self.projection = projection
         else:
             self.src_det_position, self.projection = self._select_rays(
                 vol_region, src_det_position, projection
@@ -214,7 +237,7 @@ class NeRFModel():
             config_path=None
         ):
         """
-        模型训练
+        用投影数据进行模型训练
 
         Arguments
         ---------
@@ -225,6 +248,8 @@ class NeRFModel():
             config_path : str
                 模型结构参数保存位置, 为 None 则不保存
         """
+        if self.src_det_position is None or self.projection is None:
+            raise RuntimeError("projection has not been loaded yet")
         # 读取训练参数配置
         if args_path is not None:
             epoch = None
