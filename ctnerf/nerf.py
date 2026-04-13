@@ -6,6 +6,7 @@ import h5py
 import numpy as np
 import torch
 from torch import Tensor
+import torch.nn.functional as F
 from tqdm import trange
 
 from nerf.network import (
@@ -84,6 +85,18 @@ class NeRFModel():
         # 数据声明
         self.src_det_position: Tensor = None
         self.projection: Tensor = None
+        self.phantom: Tensor = None
+
+    def load_phantom(self, phantom):
+        """
+        载入体模为 Tensor
+        
+        Arguments
+        ---------
+            phantom : ndarray
+                体模数据
+        """
+        self.phantom = torch.as_tensor(phantom, dtype=torch.float32, device=self.device)
 
     def load_projection(self, src_det_position, projection, tensor=False, vol_region=None):
         """
@@ -197,6 +210,108 @@ class NeRFModel():
         p_ts = torch.as_tensor(projection[mask] / (rays_len + eps),
                                dtype=torch.float32, device=self.device)
         return sdp_ts, p_ts
+
+    def _sample_points(self, num_sample, interpolation=False):
+        """
+        随机采样点并查询 mu 值
+
+        Arguments
+        ---------
+            pts : Tensor, shape (m, dim)
+                采样点坐标, 范围为 [0, 1]
+            mu : Tensor, shape (N,)
+                对应采样点的 mu 值
+            interpolation : bool
+                是否启用插值计算 mu 值, 默认为 False
+        """
+        # 获取维度与 phantom 的 shape 信息
+        dim = self.dim
+        shape = self.phantom.shape
+        # 采样点生成
+        pts = torch.rand(num_sample, dim, device=self.device)
+
+        # 启用插值
+        if interpolation:
+            # 计算采样点对应的索引
+            size = torch.tensor(shape, device=self.device, dtype=torch.float32)
+            coords = pts * (size - 1)
+            # 采样点所在体素顶点的索引
+            idx0 = torch.floor(coords).long()
+            idx1 = torch.clamp(idx0 + 1, max=torch.tensor(shape, device=self.device)-1)
+            # 插值权重
+            w = coords - idx0.float()
+            # 沿各个方向进行插值
+            mu = 0.0
+            for corner in range(2**dim):  # 遍历体素的所有顶点
+                weight = 1.0
+                idx = []
+                for d in range(dim):
+                    if (corner >> d) & 1:  # 若为较大索引点
+                        idx.append(idx1[:, d])
+                        weight *= w[:, d]
+                    else:  # 若为较小索引点
+                        idx.append(idx0[:, d])
+                        weight *= (1 - w[:, d])
+                val = self.phantom[tuple(idx)]
+                mu = mu + weight * val
+
+        # 不启用插值
+        else:
+            # 计算采样点对应的索引
+            size = torch.tensor(shape, device=self.device)
+            idx = (pts * size).long()
+            # 防止越界
+            for d in range(dim):
+                idx[:, d] = torch.clamp(idx[:, d], 0, shape[d]-1)
+            # 直接取体素值
+            mu = self.phantom[tuple(idx[:, i] for i in range(dim))]
+
+        # 返回结果
+        return pts, mu.unsqueeze(-1)
+
+    def train_phantom(
+            self,
+            epoch=10000,
+            lr_init=1e-3,
+            num_sample=65536,
+            interpolation=False,
+            model_path=None
+        ):
+        """
+        用体模数据进行模型训练
+        """
+        if self.phantom is None:
+            raise RuntimeError("phantom has not been loaded yet")
+        # 优化器设置
+        opt = torch.optim.Adam(self.nerf.parameters(), lr=lr_init)
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            opt,
+            lr_lambda=lambda step: 0.1 ** (step / epoch)
+        )
+        # 进度条设置
+        progress_bar = trange(epoch, desc="Training")
+        # 训练过程
+        for _ in progress_bar:
+            # 开始训练
+            opt.zero_grad()
+            # 采样点生成与 mu 值查询
+            pts, mu_true = self._sample_points(num_sample, interpolation)
+            # NeRF 模型中的 mu 值查询
+            mu_pred = self.nerf(pts)
+            # 损失计算
+            loss = F.mse_loss(mu_pred, mu_true)
+            # 反向传播
+            loss.backward()
+            opt.step()
+            scheduler.step()
+            progress_bar.set_postfix(
+                loss=f"{loss.item():.4e}",
+                lr=f"{opt.param_groups[0]['lr']:.2e}"
+            )
+        # 结果保存
+        if model_path is not None:
+            torch.save(self.nerf.state_dict(), model_path)
+        self.trained = True
 
     def _sample_rays_from_idx(self, idx: Tensor, num_sample, jittered=True):
         """
@@ -396,7 +511,7 @@ class NeRFModel():
             proj_pred = mu.mean(dim=1)
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
-            loss = torch.nn.functional.mse_loss(proj_pred, proj_batch)
+            loss = F.mse_loss(proj_pred, proj_batch)
             loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
