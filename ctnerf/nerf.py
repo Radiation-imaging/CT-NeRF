@@ -234,10 +234,14 @@ class NeRFModel():
         if interpolation:
             # 计算采样点对应的索引
             size = torch.tensor(shape, device=self.device, dtype=torch.float32)
-            coords = pts * (size - 1)
+            max_tensor = torch.nextafter(torch.tensor(shape, device=self.device) - 1,
+                                         torch.tensor(-float('inf'), device=self.device))
+            coords = torch.clamp(pts * size - 0.5,
+                                 min=torch.tensor(0.0, device=self.device),
+                                 max=max_tensor)
             # 采样点所在体素顶点的索引
             idx0 = torch.floor(coords).long()
-            idx1 = torch.clamp(idx0 + 1, max=torch.tensor(shape, device=self.device)-1)
+            idx1 = idx0 + 1
             # 插值权重
             w = coords - idx0.float()
             # 沿各个方向进行插值
