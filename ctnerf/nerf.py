@@ -293,7 +293,7 @@ class NeRFModel():
             lr_lambda=lambda step: 0.1 ** (step / epoch)
         )
         # 进度条设置
-        progress_bar = trange(epoch, desc="Training")
+        progress_bar = trange(epoch, desc="Loading Phantom")
         # 训练过程
         for _ in progress_bar:
             # 开始训练
@@ -529,8 +529,6 @@ class NeRFModel():
             progress_bar.set_postfix(
                 loss=f"{loss.item():.4e}",
                 lr=f"{lr:.2e}",
-                ray_batch=ray_batch,
-                num_sample=num_sample,
                 phase=phase
             )
         # 结果保存
