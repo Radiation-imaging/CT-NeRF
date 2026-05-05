@@ -19,3 +19,32 @@ def tv_reg_fd(nerf, dl=1e-4, num_sample=512, weight=1.0, eps=1e-6):
     grads = grad_fd(nerf, points, dl)
     tv = torch.sqrt((grads**2).sum(dim=1) + eps)
     return weight * tv.mean()
+
+def contrast_reg(nerf1, nerf2, num_sample=512, weight=1.0, eps=1e-6):
+    "对照正则化"
+    points = torch.rand(num_sample, 2, device=nerf2.device)
+    points.requires_grad_(True)
+    mu1 = nerf1(points)
+    mu2 = nerf2(points)
+    # 分别计算两个模型的梯度
+    grad1 = torch.autograd.grad(mu1.sum(), points, create_graph=False)[0]
+    grad2 = torch.autograd.grad(mu2.sum(), points, create_graph=True)[0]
+    g1 = torch.sqrt((grad1**2).sum(dim=1) + eps).detach()
+    g2 = torch.sqrt((grad2**2).sum(dim=1) + eps)
+    # 惩罚 g1 != 0 而 mu2 != 0 且 g2 == 0 的情况
+    loss = mu2.abs() * torch.relu(g1 - g2)
+    return weight * loss.mean()
+
+def contrast_reg_fd(nerf1, nerf2, dl=1e-4, num_sample=512, weight=1.0, eps=1e-6):
+    "有限差分法的对照正则化"
+    points = torch.rand(num_sample, 2, device=nerf2.device)
+    mu2 = nerf2(points)
+    # 分别计算两个模型的梯度
+    with torch.no_grad():
+        grads1 = grad_fd(nerf1, points, dl)
+        g1 = torch.sqrt((grads1**2).sum(dim=1) + eps)
+    grads2 = grad_fd(nerf2, points, dl)
+    g2 = torch.sqrt((grads2**2).sum(dim=1) + eps)
+    # 惩罚 g1 != 0 而 mu2 != 0 且 g2 == 0 的情况
+    loss = mu2.abs() * torch.relu(g1 - g2)
+    return weight * loss.mean()

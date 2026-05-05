@@ -9,6 +9,8 @@ from torch import Tensor
 import torch.nn.functional as F
 from tqdm import trange
 
+from nerf.utils.regularizers import contrast_reg_fd
+
 from nerf.network import (
     NeRF,
     ClassicNeRF,
@@ -353,7 +355,9 @@ class NeRFModel():
             self,
             args_path=None,
             model_path=None,
-            config_path=None
+            config_path=None,
+            nerf_origin=None,
+            reg=False
         ):
         """
         用投影数据进行模型训练
@@ -366,6 +370,8 @@ class NeRFModel():
                 网络模型参数保存位置, 为 None 则不保存
             config_path : str
                 模型结构参数保存位置, 为 None 则不保存
+            nerf_origin : NeRF
+                用于辅助训练的先验 NeRF 结果
         """
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
@@ -515,7 +521,12 @@ class NeRFModel():
             proj_pred = mu.mean(dim=1)
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
-            loss = F.mse_loss(proj_pred, proj_batch)
+            loss_proj = F.mse_loss(proj_pred, proj_batch)
+            if reg and nerf_origin is not None:
+                loss_grad = contrast_reg_fd(nerf_origin, self.nerf, weight=1e-4)
+                loss = loss_proj + loss_grad
+            else:
+                loss = loss_proj
             loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
