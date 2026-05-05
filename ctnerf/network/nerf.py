@@ -22,3 +22,8 @@ class NeRF(nn.Module, ABC):
             }
         }
         return config
+
+    @property
+    def device(self):
+        "获取 device"
+        return next(self.parameters()).device
