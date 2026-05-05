@@ -357,6 +357,7 @@ class NeRFModel():
             model_path=None,
             config_path=None,
             nerf_origin=None,
+            add=False,
             reg=False
         ):
         """
@@ -518,6 +519,10 @@ class NeRFModel():
             # 前向投影
             pts = rays_batch.view(ray_batch * num_sample, -1)
             mu = self.nerf(pts).view(ray_batch, num_sample)
+            if add and nerf_origin is not None:
+                with torch.no_grad():
+                    mu_0 = nerf_origin(pts).view(ray_batch, num_sample)
+                mu = mu + mu_0
             proj_pred = mu.mean(dim=1)
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
