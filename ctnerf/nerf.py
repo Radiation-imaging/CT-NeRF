@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from tqdm import trange
 
 from nerf.utils.train_config import TrainConfig
-from nerf.utils.regularizers import tv_reg_fd, minus_tv_reg_fd
+from nerf.utils.regularizers import tv_reg_fd, plus_tv_reg_fd, minus_tv_reg_fd
 
 from nerf.network import (
     NeRF,
@@ -450,6 +450,158 @@ class NeRFModel():
                     ema_decay * ray_loss_buffer[idx]
                     + (1 - ema_decay) * ray_loss
                 )
+            # 反向传播
+            loss.backward()
+            opt.step()
+            progress_bar.set_postfix(
+                loss=f"{loss.item():.4e}",
+                lr=f"{lr:.2e}",
+                phase=phase
+            )
+        # 结果保存
+        if model_path is not None:
+            torch.save(self.nerf.state_dict(), model_path)
+        if config_path is not None:
+            self.save_config(
+                config_path, loss_list,
+                cfg.get_config() | {
+                    "model_path": model_path or ""
+                })
+        self.trained = True
+
+    def train_delta(
+        self,
+        nerf_model_origin,
+        args_path=None,
+        model_path=None,
+        config_path=None,
+        ray_batch=1024,
+        num_sample=1024,
+        threshold=None,
+        add_loss=(1, 0),
+        tv=0.0,
+        alpha=0.0,
+        beta=0.0,
+        neg=0.0
+    ):
+        """
+        用投影数据进行模型训练, 得到与 nerf_model_origin 的差异图
+
+        Arguments
+        ---------
+            nerf_model_origin : NeRFModel
+                用于辅助训练的先验 NeRF 模型
+            args_path : str
+                训练参数读取路径, 为 None 则用默认值
+            model_path : str
+                网络模型参数保存位置, 为 None 则不保存
+            config_path : str
+                模型结构参数保存位置, 为 None 则不保存
+            ray_batch, num_sample, threshold : int, int, float
+                compute_ray_loss 方法的参数
+            add_loss : tuple[float, float]
+                表示使用 add 模式与使用 loss 模式在一组训练中各自进行的轮数
+            tv, alpha, beta, neg: float
+                分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值, 新图的负值对 loss 的贡献
+        """
+        # 计算 projection_loss
+        _, ray_loss = nerf_model_origin.compute_ray_loss(
+            ray_batch, num_sample, threshold
+        )
+        projection_loss = - ray_loss
+        # 读取训练参数配置
+        cfg = TrainConfig(args_path)
+        # 优化器设置
+        opt = torch.optim.Adam(self.nerf.parameters(), lr=cfg.lrs[0])
+        # 总投影线数目
+        total_ray_num = self.projection.shape[0]
+        # 记录每条射线的 loss
+        ray_loss_buffer_add = torch.zeros(total_ray_num, device=self.device)
+        ray_loss_buffer_loss = torch.zeros(total_ray_num, device=self.device)
+        # 进度条设置
+        progress_bar = trange(cfg.epoch, desc="Training")
+        # 训练过程
+        loss_list = []
+        for step in progress_bar:
+            # 获取当前的训练参数
+            t = step / cfg.epoch
+            phase = cfg.get_phase(t)
+            lr = cfg.lr_schedule(t, phase)
+            ray_batch = cfg.ray_batch_schedule(phase)
+            num_sample = cfg.num_sample_schedule(phase)
+            hard_ratio = cfg.hard_ratio_schedule(phase)
+            ema_decay = cfg.ema_decay_schedule(phase)
+            gamma = cfg.gamma_schedule(phase)
+            # 更新学习率
+            for param_group in opt.param_groups:
+                param_group['lr'] = lr
+            # 模式分块
+            total_step = add_loss[0] + add_loss[1]
+            add_step = add_loss[0]
+            # 开始训练
+            opt.zero_grad()
+            # 采样概率
+            if step % total_step < add_step:  # add 模式
+                prob = ray_loss_buffer_add ** gamma
+            else:  # loss 模式
+                prob = ray_loss_buffer_loss ** gamma
+            prob = prob / prob.sum()
+            # 重点采样与随机采样的射线数
+            hard_num = int(ray_batch * hard_ratio)
+            uniform_num = ray_batch - hard_num
+            # 随机采样
+            idx_uniform = torch.randint(0, total_ray_num, (uniform_num,), device=self.device)
+            if hard_num > 0:
+                # 重点采样
+                idx_hard = torch.multinomial(prob, hard_num, replacement=True)
+                idx = torch.cat([idx_uniform, idx_hard], dim=0)
+            else:
+                idx = idx_uniform
+            # 投影选取
+            if step % total_step < add_step:  # add 模式
+                proj_batch = self.projection[idx]
+            else:  # loss 模式
+                proj_batch = projection_loss[idx]
+            # 射线采样点生成
+            rays_batch = self._sample_rays_from_idx(idx, num_sample)
+            # 前向投影
+            pts = rays_batch.view(ray_batch * num_sample, -1)
+            delta = self.nerf(pts).view(ray_batch, num_sample)
+            with torch.no_grad():
+                mu_0 = nerf_model_origin.nerf(pts).view(ray_batch, num_sample)
+            mu = mu_0 + delta
+            if step % total_step < add_step:  # add 模式
+                proj_pred = mu.mean(dim=1)
+            else:  # loss 模式
+                proj_pred = delta.mean(dim=1)
+            # 损失计算
+            ray_loss = (proj_pred - proj_batch).abs()
+            loss = F.mse_loss(proj_pred, proj_batch)
+            if tv > 0.0:
+                loss_tv = plus_tv_reg_fd(self.nerf, nerf_model_origin.nerf, weight=tv)
+                loss = loss + loss_tv
+            if alpha > 0.0:
+                loss_alpha = tv_reg_fd(self.nerf, weight=alpha)
+                loss = loss + loss_alpha
+            if beta > 0.0:
+                loss_beta = beta * (delta**2).mean()
+                loss = loss + loss_beta
+            if neg > 0.0:
+                loss_neg = neg * torch.relu(- mu).mean()
+                loss = loss + loss_neg
+            loss_list.append(loss.item())
+            # 更新每条射线的 loss
+            with torch.no_grad():
+                if step % total_step < add_step:  # add 模式
+                    ray_loss_buffer_add[idx] = (
+                        ema_decay * ray_loss_buffer_add[idx]
+                        + (1 - ema_decay) * ray_loss
+                    )
+                else:  # loss 模式
+                    ray_loss_buffer_loss[idx] = (
+                        ema_decay * ray_loss_buffer_loss[idx]
+                        + (1 - ema_decay) * ray_loss
+                    )
             # 反向传播
             loss.backward()
             opt.step()
