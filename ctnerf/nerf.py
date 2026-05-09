@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from tqdm import trange
 
 from nerf.utils.train_config import TrainConfig
-from nerf.utils.regularizers import contrast_reg_fd
+from nerf.utils.regularizers import tv_reg_fd, minus_tv_reg_fd
 
 from nerf.network import (
     NeRF,
@@ -356,8 +356,9 @@ class NeRFModel():
             model_path=None,
             config_path=None,
             nerf_origin=None,
-            add=False,
-            reg=False
+            tv=0.0,
+            alpha=0.0,
+            beta=0.0,
         ):
         """
         用投影数据进行模型训练
@@ -372,6 +373,8 @@ class NeRFModel():
                 模型结构参数保存位置, 为 None 则不保存
             nerf_origin : NeRF
                 用于辅助训练的先验 NeRF 结果
+            tv, alpha, beta: float
+                分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值对 loss 的贡献
         """
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
@@ -423,19 +426,23 @@ class NeRFModel():
             # 前向投影
             pts = rays_batch.view(ray_batch * num_sample, -1)
             mu = self.nerf(pts).view(ray_batch, num_sample)
-            if add and nerf_origin is not None:
+            if nerf_origin is not None and beta > 0.0:
                 with torch.no_grad():
                     mu_0 = nerf_origin(pts).view(ray_batch, num_sample)
-                mu = mu + mu_0
+                delta = mu - mu_0
             proj_pred = mu.mean(dim=1)
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
-            loss_proj = F.mse_loss(proj_pred, proj_batch)
-            if reg and nerf_origin is not None:
-                loss_grad = contrast_reg_fd(nerf_origin, self.nerf, weight=1e-4)
-                loss = loss_proj + loss_grad
-            else:
-                loss = loss_proj
+            loss = F.mse_loss(proj_pred, proj_batch)
+            if tv > 0.0:
+                loss_tv = tv_reg_fd(self.nerf, weight=tv)
+                loss = loss + loss_tv
+            if nerf_origin is not None and alpha > 0.0:
+                loss_alpha = minus_tv_reg_fd(self.nerf, nerf_origin, weight=alpha)
+                loss = loss + loss_alpha
+            if nerf_origin is not None and beta > 0.0:
+                loss_beta = beta * (delta**2).mean()
+                loss = loss + loss_beta
             loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
