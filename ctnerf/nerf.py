@@ -1,7 +1,5 @@
 "NeRF 神经网络封装"
 
-import bisect
-import csv
 import h5py
 import numpy as np
 import torch
@@ -9,6 +7,7 @@ from torch import Tensor
 import torch.nn.functional as F
 from tqdm import trange
 
+from nerf.utils.train_config import TrainConfig
 from nerf.utils.regularizers import contrast_reg_fd
 
 from nerf.network import (
@@ -377,122 +376,27 @@ class NeRFModel():
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
         # 读取训练参数配置
-        if args_path is not None:
-            epoch = None
-            phase_edges = []
-            lrs = []
-            ray_batches = []
-            num_samples = []
-            hard_ratios = []
-            ema_decays = []
-            gammas = []
-            with open(args_path, 'r', encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for i, row in enumerate(reader):
-                    if i == 0:
-                        # 读取训练轮数
-                        epoch = int(row['epoch'])
-                        # 读取每阶段参数
-                        phase_edges.append(float(row['phase_edge']))
-                        lrs.append(float(row['lr']))
-                        ray_batches.append(int(row['ray_batch']))
-                        num_samples.append(int(row['num_sample']))
-                        hard_ratios.append(float(row['hard_ratio']))
-                        ema_decays.append(float(row['ema_decay']))
-                        gammas.append(float(row['gamma']))
-                    else:
-                        # 读取每阶段参数, 如果没有更新则用上一步的值
-                        phase_edge = row['phase_edge']
-                        if phase_edge in (None, ''):
-                            phase_edges.append(phase_edges[-1])
-                        else:
-                            phase_edges.append(float(phase_edge))
-                        lr = row['lr']
-                        if lr in (None, ''):
-                            lrs.append(lrs[-1])
-                        else:
-                            lrs.append(float(lr))
-                        ray_batch = row['ray_batch']
-                        if ray_batch in (None, ''):
-                            ray_batches.append(ray_batches[-1])
-                        else:
-                            ray_batches.append(int(ray_batch))
-                        num_sample = row['num_sample']
-                        if num_sample in (None, ''):
-                            num_samples.append(num_samples[-1])
-                        else:
-                            num_samples.append(int(num_sample))
-                        hard_ratio = row['hard_ratio']
-                        if hard_ratio in (None, ''):
-                            hard_ratios.append(hard_ratios[-1])
-                        else:
-                            hard_ratios.append(float(hard_ratio))
-                        ema_decay = row['ema_decay']
-                        if ema_decay in (None, ''):
-                            ema_decays.append(ema_decays[-1])
-                        else:
-                            ema_decays.append(float(ema_decay))
-                        gamma = row['gamma']
-                        if gamma in (None, ''):
-                            gammas.append(gammas[-1])
-                        else:
-                            gammas.append(float(gamma))
-            assert phase_edges[-1] == 1.0, "the last phase_edge must be 1.0"
-        else:
-            epoch = 10000
-            phase_edges = [0.0, 1.0]
-            lrs = [1e-3, 1e-4]
-            ray_batches = [256, 256]
-            num_samples = [256, 256]
-            hard_ratios = [0.0, 0.0]
-            ema_decays = [0.9, 0.9]
-            gammas = [2.0, 2.0]
+        cfg = TrainConfig(args_path)
         # 优化器设置
-        opt = torch.optim.Adam(self.nerf.parameters(), lr=lrs[0])
+        opt = torch.optim.Adam(self.nerf.parameters(), lr=cfg.lrs[0])
         # 总投影线数目
         total_ray_num = self.projection.shape[0]
         # 记录每条射线的 loss
         ray_loss_buffer = torch.zeros(total_ray_num, device=self.device)
-        # 动态调度系列函数
-        def get_phase(t):
-            "获取当前所处的阶段"
-            return bisect.bisect_right(phase_edges, t)
-        def lr_schedule(t, phase):
-            "获取当前的 learning_rate"
-            t_strat = phase_edges[phase - 1]
-            t_end = phase_edges[phase]
-            lr_start = lrs[phase - 1]
-            lr_end = lrs[phase]
-            return lr_start * ((lr_end / lr_start) ** ((t - t_strat) / (t_end - t_strat)))
-        def ray_batch_schedule(phase):
-            "获取当前的 ray_batch"
-            return ray_batches[phase - 1]
-        def num_sample_schedule(phase):
-            "获取当前的 num_sample"
-            return num_samples[phase - 1]
-        def hard_ratio_schedule(phase):
-            "获取当前对大 loss 射线的重视比例"
-            return hard_ratios[phase - 1]
-        def ema_decay_schedule(phase):
-            "获取当前的 ema_decay"
-            return ema_decays[phase - 1]
-        def gamma_schedule(phase):
-            "获取当前的 gamma"
-            return gammas[phase - 1]
         # 进度条设置
-        progress_bar = trange(epoch, desc="Training")
+        progress_bar = trange(cfg.epoch, desc="Training")
         # 训练过程
         loss_list = []
         for step in progress_bar:
             # 获取当前的训练参数
-            t = step / epoch
-            phase = get_phase(t)
-            lr = lr_schedule(t, phase)
-            ray_batch = ray_batch_schedule(phase)
-            num_sample = num_sample_schedule(phase)
-            hard_ratio = hard_ratio_schedule(phase)
-            ema_decay = ema_decay_schedule(phase)
-            gamma = gamma_schedule(phase)
+            t = step / cfg.epoch
+            phase = cfg.get_phase(t)
+            lr = cfg.lr_schedule(t, phase)
+            ray_batch = cfg.ray_batch_schedule(phase)
+            num_sample = cfg.num_sample_schedule(phase)
+            hard_ratio = cfg.hard_ratio_schedule(phase)
+            ema_decay = cfg.ema_decay_schedule(phase)
+            gamma = cfg.gamma_schedule(phase)
             # 更新学习率
             for param_group in opt.param_groups:
                 param_group['lr'] = lr
@@ -551,17 +455,11 @@ class NeRFModel():
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
         if config_path is not None:
-            self.save_config(config_path, loss_list, {
-                "model_path": model_path or "",
-                "epoch": epoch,
-                "phase_edges": phase_edges,
-                "lrs": lrs,
-                "ray_batches": ray_batches,
-                "num_samples": num_samples,
-                "hard_ratios": hard_ratios,
-                "ema_decays": ema_decays,
-                "gammas": gammas
-            })
+            self.save_config(
+                config_path, loss_list,
+                cfg.get_config() | {
+                    "model_path": model_path or ""
+                })
         self.trained = True
 
     def compute_ray_loss(self, ray_batch=1024, num_sample=1024, threshold=None):
