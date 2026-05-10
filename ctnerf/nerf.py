@@ -356,9 +356,9 @@ class NeRFModel():
             model_path=None,
             config_path=None,
             nerf_origin=None,
-            tv=0.0,
-            alpha=0.0,
-            beta=0.0,
+            tv=None,
+            alpha=None,
+            beta=None,
         ):
         """
         用投影数据进行模型训练
@@ -375,6 +375,7 @@ class NeRFModel():
                 用于辅助训练的先验 NeRF 结果
             tv, alpha, beta: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值对 loss 的贡献
+                默认为 None , 表示不含此类正则化 
         """
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
@@ -426,7 +427,7 @@ class NeRFModel():
             # 前向投影
             pts = rays_batch.view(ray_batch * num_sample, -1)
             mu = self.nerf(pts).view(ray_batch, num_sample)
-            if nerf_origin is not None and beta > 0.0:
+            if nerf_origin is not None and beta:
                 with torch.no_grad():
                     mu_0 = nerf_origin(pts).view(ray_batch, num_sample)
                 delta = mu - mu_0
@@ -434,13 +435,14 @@ class NeRFModel():
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
             loss = F.mse_loss(proj_pred, proj_batch)
-            if tv > 0.0:
+            if tv:
                 loss_tv = tv_reg_fd(self.nerf, weight=tv)
                 loss = loss + loss_tv
-            if nerf_origin is not None and alpha > 0.0:
-                loss_alpha = minus_tv_reg_fd(self.nerf, nerf_origin, weight=alpha)
-                loss = loss + loss_alpha
-            if nerf_origin is not None and beta > 0.0:
+            if nerf_origin is not None and alpha:
+                if step > 0:
+                    loss_alpha = minus_tv_reg_fd(self.nerf, nerf_origin, weight=alpha)
+                    loss = loss + loss_alpha
+            if nerf_origin is not None and beta:
                 loss_beta = beta * (delta**2).mean()
                 loss = loss + loss_beta
             loss_list.append(loss.item())
@@ -479,10 +481,10 @@ class NeRFModel():
         num_sample=1024,
         threshold=None,
         add_loss=(1, 0),
-        tv=0.0,
-        alpha=0.0,
-        beta=0.0,
-        neg=0.0
+        tv=None,
+        alpha=None,
+        beta=None,
+        neg=None
     ):
         """
         用投影数据进行模型训练, 得到与 nerf_model_origin 的差异图
@@ -503,6 +505,7 @@ class NeRFModel():
                 表示使用 add 模式与使用 loss 模式在一组训练中各自进行的轮数
             tv, alpha, beta, neg: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值, 新图的负值对 loss 的贡献
+                默认为 None , 表示不含此类正则化 
         """
         # 计算 projection_loss
         _, ray_loss = nerf_model_origin.compute_ray_loss(
@@ -577,16 +580,16 @@ class NeRFModel():
             # 损失计算
             ray_loss = (proj_pred - proj_batch).abs()
             loss = F.mse_loss(proj_pred, proj_batch)
-            if tv > 0.0:
+            if tv:
                 loss_tv = plus_tv_reg_fd(self.nerf, nerf_model_origin.nerf, weight=tv)
                 loss = loss + loss_tv
-            if alpha > 0.0:
+            if alpha:
                 loss_alpha = tv_reg_fd(self.nerf, weight=alpha)
                 loss = loss + loss_alpha
-            if beta > 0.0:
+            if beta:
                 loss_beta = beta * (delta**2).mean()
                 loss = loss + loss_beta
-            if neg > 0.0:
+            if neg:
                 loss_neg = neg * torch.relu(- mu).mean()
                 loss = loss + loss_neg
             loss_list.append(loss.item())

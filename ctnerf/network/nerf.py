@@ -27,3 +27,8 @@ class NeRF(nn.Module, ABC):
     def device(self):
         "获取 device"
         return next(self.parameters()).device
+
+    @property
+    def dim(self):
+        "获取维度信息"
+        return self.encoder.dim
