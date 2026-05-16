@@ -3,9 +3,9 @@
 import torch
 from torch import nn, Tensor
 
-from nerf.encoder.encoder import Encoder
+from ctnerf.encoder.encoder import Encoder
 
-from nerf.encoder.hashgrid_cuda import hashgrid_cuda
+from ctnerf.encoder.hashgrid_cuda import hashgrid_cuda
 
 
 class HashGridFunction(torch.autograd.Function):

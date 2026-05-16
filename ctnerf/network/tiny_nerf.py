@@ -3,8 +3,8 @@
 from torch import Tensor
 from torch import nn
 
-from nerf.network.nerf import NeRF
-from nerf.encoder.encoder import Encoder
+from ctnerf.network.nerf import NeRF
+from ctnerf.encoder.encoder import Encoder
 
 class TinyNeRF(NeRF):
     "小型的 NeRF 神经网络"

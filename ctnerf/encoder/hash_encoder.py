@@ -5,7 +5,7 @@ import torch
 from torch import nn
 from torch import Tensor
 
-from nerf.encoder.encoder import Encoder
+from ctnerf.encoder.encoder import Encoder
 
 
 class HashGridEncoder(Encoder, nn.Module):

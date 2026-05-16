@@ -2,7 +2,7 @@
 
 import torch
 
-from nerf.utils.finite_diff import grad_fd, plus_grad_fd, minus_grad_fd
+from ctnerf.utils.finite_diff import grad_fd, plus_grad_fd, minus_grad_fd
 
 def tv_reg(nerf, num_sample=512, weight=1.0, eps=1e-6):
     "TV 正则化"

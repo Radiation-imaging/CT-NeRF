@@ -7,15 +7,15 @@ from torch import Tensor
 import torch.nn.functional as F
 from tqdm import trange
 
-from nerf.utils.train_config import TrainConfig
-from nerf.utils.regularizers import tv_reg_fd, plus_tv_reg_fd, minus_tv_reg_fd
+from ctnerf.utils.train_config import TrainConfig
+from ctnerf.utils.regularizers import tv_reg_fd, plus_tv_reg_fd, minus_tv_reg_fd
 
-from nerf.network import (
+from ctnerf.network import (
     NeRF,
     ClassicNeRF,
     TinyNeRF
 )
-from nerf.encoder import (
+from ctnerf.encoder import (
     Encoder,
     PositionEncoder,
     HashGridEncoder,

@@ -4,7 +4,7 @@ import math
 import torch
 from torch import Tensor
 
-from nerf.encoder.encoder import Encoder
+from ctnerf.encoder.encoder import Encoder
 
 class PositionEncoder(Encoder):
     "位置编码器, 使用 Fourier 频率编码"

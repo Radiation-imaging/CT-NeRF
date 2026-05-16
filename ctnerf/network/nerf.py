@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from torch import nn
 
-from nerf.encoder.encoder import Encoder
+from ctnerf.encoder.encoder import Encoder
 
 class NeRF(nn.Module, ABC):
     "NeRF 神经网络"
