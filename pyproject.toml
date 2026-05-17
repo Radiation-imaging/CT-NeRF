@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel", "torch"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctnerf"
+version = "0.1.0"
+description = "A NeRF-based CT reconstruction package"
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = [{name = "Qhy", email = "18137798371@163.com"}]
+dependencies = [
+    "numpy",
+    "torch>=2.0.0",
+    "scipy",
+    "tqdm",
+    "h5py"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
