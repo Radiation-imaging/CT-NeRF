@@ -1,9 +1,40 @@
-"有限差分法下的算子"
+"""
+有限差分法下的算子模块.
+
+该模块提供有限差分法计算梯度的函数, 用于计算 NeRF 模型的梯度.
+
+Functions
+---------
+grad_fd
+    使用中心差分来计算梯度
+minus_grad_fd
+    使用中心差分来计算两个模型之差的梯度
+plus_grad_fd
+    使用中心差分来计算两个模型之和的梯度
+"""
 
 import torch
 
+
+
 def grad_fd(f, points: torch.Tensor, dl=1e-4):
-    "使用中心差分来计算梯度"
+    """
+    使用中心差分来计算梯度.
+
+    Arguments
+    ---------
+        f : callable
+            需要计算梯度的函数 (NeRF 模型)
+        points : Tensor, shape (N, dim)
+            采样点
+        dl : float
+            差分步长, 默认值为 1e-4
+
+    Returns
+    -------
+        grads : Tensor, shape (N, dim)
+            梯度
+    """
     _, dim = points.shape
     grads = []
     # 逐维度差分
@@ -27,7 +58,23 @@ def grad_fd(f, points: torch.Tensor, dl=1e-4):
     return grads
 
 def minus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
-    "使用中心差分来计算两个模型之差的梯度"
+    """
+    使用中心差分来计算两个模型之差的梯度.
+
+    Arguments
+    ---------
+        f1, f2 : callable
+            需要计算差的梯度的函数 (NeRF 模型)
+        points : Tensor, shape (N, dim)
+            采样点
+        dl : float
+            差分步长, 默认值为 1e-4
+
+    Returns
+    -------
+        grads : Tensor, shape (N, dim)
+            梯度
+    """
     _, dim = points.shape
     grads = []
     # 逐维度差分
@@ -55,7 +102,23 @@ def minus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
     return grads
 
 def plus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
-    "使用中心差分来计算两个模型之和的梯度"
+    """
+    使用中心差分来计算两个模型之和的梯度.
+
+    Arguments
+    ---------
+        f1, f2 : callable
+            需要计算和的梯度的函数 (NeRF 模型)
+        points : Tensor, shape (N, dim)
+            采样点
+        dl : float
+            差分步长, 默认值为 1e-4
+
+    Returns
+    -------
+        grads : Tensor, shape (N, dim)
+            梯度
+    """
     _, dim = points.shape
     grads = []
     # 逐维度差分

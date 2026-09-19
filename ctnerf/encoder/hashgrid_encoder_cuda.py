@@ -1,4 +1,15 @@
-"使用 CUDA 实现的 Hash Grid 编码器"
+"""
+使用 CUDA 实现的 Hash Grid 编码器模块
+
+该模块实现基于 CUDA 加速的 Hash Grid 空间编码器, 通过 CUDA 核函数实现前向传播和反向传播.
+
+Classes
+-------
+HashGridFunction
+    Hash Table 用于前向传播与反向传播的辅助类
+HashGridEncoderCUDA
+    使用 CUDA 实现的 Hash Grid 编码器
+"""
 
 import torch
 from torch import nn, Tensor
@@ -8,6 +19,7 @@ from ctnerf.encoder.encoder import Encoder
 from ctnerf.encoder.hashgrid_cuda import hashgrid_cuda
 
 
+
 class HashGridFunction(torch.autograd.Function):
     "Hash Table 用于前向传播与反向传播的辅助类"
     @staticmethod
@@ -15,6 +27,37 @@ class HashGridFunction(torch.autograd.Function):
                 dim, levels, hashmap_size,
                 feat_per_level,
                 base_resolution, per_level_scale):
+        """
+        前向传播.
+
+        Parameters
+        ----------
+            x : Tensor, shape (N, dim)
+                输入坐标
+            table : Tensor
+                Hash 表参数
+            offsets : Tensor, shape (2**dim, dim)
+                体素顶点偏移量
+            primes : Tensor, shape (dim, )
+                Hash 所用的大质数
+            dim : int
+                空间维度
+            levels : int
+                编码层数
+            hashmap_size : int
+                Hash 表大小
+            feat_per_level : int
+                每层特征维度
+            base_resolution : int
+                基础分辨率
+            per_level_scale : float
+                每层分辨率缩放因子
+
+        Returns
+        -------
+            out : Tensor
+                编码后的特征向量
+        """
         out = hashgrid_cuda.forward(
             x, table, offsets, primes,
             dim, levels, hashmap_size,
@@ -31,6 +74,19 @@ class HashGridFunction(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, grad_out):
+        """
+        反向传播.
+
+        Parameters
+        ----------
+            grad_out : Tensor
+                梯度输出
+
+        Returns
+        -------
+            grad_in : tuple
+                各输入参数的梯度
+        """
         x, offsets, primes = ctx.saved_tensors
         dim, levels, hashmap_size, feat_per_level, \
         base_resolution, per_level_scale = ctx.params
@@ -56,7 +112,29 @@ class HashGridFunction(torch.autograd.Function):
 
 
 class HashGridEncoderCUDA(Encoder, nn.Module):
-    "使用 CUDA 实现的 Hash Grid 编码器"
+    """
+    使用 CUDA 实现的 Hash Grid 编码器.
+
+    使用多分辨率哈希表存储特征, 并通过插值计算坐标编码.
+
+    Attributes
+    ----------
+        name : str
+            编码器名称
+        dim : int
+            空间维度
+        levels : int
+            编码层数
+        features_per_level : int
+            每层特征维度
+        hashmap_size : int
+            Hash 表大小
+        base_resolution : int
+            基础分辨率
+        per_level_scale : float
+            每层分辨率缩放因子
+    """
+
     def __init__(
         self,
         dim,
@@ -108,7 +186,19 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         self.register_buffer("primes", primes)
 
     def embed(self, x: Tensor) -> Tensor:
-        "把坐标映射为 hash 编码"
+        """
+        把坐标映射为 hash 编码.
+
+        Parameters
+        ----------
+            x : Tensor, shape (N, dim)
+                输入的空间坐标
+
+        Returns
+        -------
+            y : Tensor, shape (N, levels * features_per_level)
+                编码后的特征向量
+        """
         out = HashGridFunction.apply(
             x,
             self.hash_tables,
@@ -124,9 +214,11 @@ class HashGridEncoderCUDA(Encoder, nn.Module):
         return out
 
     def get_input_dim(self) -> int:
+        "获取编码后的向量维数"
         return self.levels * self.features_per_level
 
     def get_config(self) -> dict:
+        "获取编码器参数"
         return super().get_config() | {
             "levels": self.levels,
             "features_per_level": self.features_per_level,

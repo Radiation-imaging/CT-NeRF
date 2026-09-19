@@ -1,4 +1,13 @@
-"Hash Grid 位置编码器"
+"""
+Hash Grid 位置编码器模块.
+
+该模块实现基于 Hash Grid 的空间编码器, 使用多分辨率哈希表存储特征, 并通过插值计算坐标编码.
+
+Classes
+-------
+HashGridEncoder
+    使用 PyTorch 实现的基于 Hash Grid 的位置编码器
+"""
 
 from functools import reduce
 import torch
@@ -8,8 +17,30 @@ from torch import Tensor
 from ctnerf.encoder.encoder import Encoder
 
 
+
 class HashGridEncoder(Encoder, nn.Module):
-    "Hash Grid 位置编码器"
+    """
+    Hash Grid 位置编码器.
+
+    使用多分辨率哈希表存储特征, 并通过插值计算坐标编码.
+
+    Attributes
+    ----------
+        name : str
+            编码器名称
+        dim : int
+            空间维度
+        levels : int
+            编码层数
+        features_per_level : int
+            每层特征维度
+        hashmap_size : int
+            Hash 表大小
+        base_resolution : int
+            基础分辨率
+        per_level_scale : float
+            每层分辨率缩放因子
+    """
 
     def __init__(
         self,
@@ -61,13 +92,37 @@ class HashGridEncoder(Encoder, nn.Module):
         self.register_buffer("primes", primes)
 
     def _hash(self, coords: Tensor) -> Tensor:
-        "计算坐标的 hash 值"
+        """
+        计算坐标的 hash 值.
+
+        Arguments
+        ---------
+            coords : Tensor, shape (N, dim)
+                输入坐标
+
+        Returns
+        -------
+            hashed : Tensor, shape (N, )
+                坐标的 hash 值
+        """
         vals = (coords.long() * self.primes).unbind(-1)
         hashed = reduce(torch.bitwise_xor, vals) % self.hashmap_size
         return hashed
 
     def embed(self, x: Tensor) -> Tensor:
-        "把坐标映射为 hash 编码"
+        """
+        把坐标映射为 hash 编码.
+
+        Arguments
+        ---------
+            x : Tensor, shape (N, dim)
+                输入的空间坐标
+
+        Returns
+        -------
+            y : Tensor, shape (N, levels * features_per_level)
+                编码后的特征向量
+        """
         # 结果记录
         outputs = []
         offsets = self.offsets.to(x.device)
@@ -115,9 +170,11 @@ class HashGridEncoder(Encoder, nn.Module):
         return torch.cat(outputs, dim=-1)
 
     def get_input_dim(self) -> int:
+        "获取编码后的向量维数"
         return self.levels * self.features_per_level
 
     def get_config(self) -> dict:
+        "获取编码器参数"
         return super().get_config() | {
             "levels": self.levels,
             "features_per_level": self.features_per_level,

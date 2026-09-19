@@ -1,4 +1,14 @@
-"NeRF 神经网络封装"
+"""
+NeRF 神经网络封装模块.
+
+该模块提供 NeRFModel 类, 用于封装 NeRF 模型的训练, 推理和重建功能.
+支持从投影数据或体模数据进行训练, 并提供差异图重建功能.
+
+Classes
+-------
+NeRFModel
+    NeRF 模型封装类, 提供完整的训练和重建流程
+"""
 
 import h5py
 import numpy as np
@@ -22,8 +32,25 @@ from ctnerf.encoder import (
     HashGridEncoderCUDA
 )
 
+
+
 class NeRFModel():
-    "NeRF 模型"
+    """
+    NeRF 模型封装类
+
+    该类封装了 NeRF 模型的创建, 训练, 推理和重建功能.
+    支持从投影数据或体模数据进行训练, 并提供差异图重建功能.
+
+    Attributes
+    ----------
+        dim : int
+            模型维度
+        nerf : NeRF
+            NeRF 网络实例
+        trained : bool
+            模型是否已训练
+    """
+
     # 可使用的具体模型与编码器列表
     model_registry: dict[str, NeRF] = {
         "classic": ClassicNeRF,
@@ -51,16 +78,16 @@ class NeRFModel():
         ---------
             dim : int
                 NeRF 模型的维度
-            model_name : {"classic", "tiny"}, optional
+            model_name : {"classic", "tiny"}
                 指定选用的 NeRF 网络结构, 默认值为 "tiny"
-            encoder_name : {"position", "hash", "hash_cuda"}, optional
+            encoder_name : {"position", "hash", "hash_cuda"}
                 指定选用的编码器, 默认值为 "hash_cuda"
-            model_path : str | Path, optional
+            model_path : str | Path
                 模型参数的载入路径, 默认值为 None, 即无初始参数
-            model_kwargs : dict, optional
-                模型参数, 默认值为 None 
-            encoder_kwargs : dict, optional
-                编码器参数, 默认值为 None 
+            model_kwargs : dict
+                模型参数, 默认值为 None
+            encoder_kwargs : dict
+                编码器参数, 默认值为 None
         """
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 维度
@@ -91,7 +118,7 @@ class NeRFModel():
     def load_phantom(self, phantom):
         """
         载入体模为 Tensor
-        
+
         Arguments
         ---------
             phantom : ndarray
@@ -101,8 +128,8 @@ class NeRFModel():
 
     def load_projection(self, src_det_position, projection, tensor=False, vol_region=None):
         """
-        载入射线源探测器位置与投影数据为 Tensor
-        
+        载入射线源探测器位置与投影数据为 Tensor.
+
         Arguments
         ---------
             src_det_position : ndarray, shape (n, 2*dim)
@@ -131,7 +158,7 @@ class NeRFModel():
     def _adjust_to_the_boundary(self, region, src_det_position):
         """
         把源与探测器的坐标置于 region 区域边界, 同时标记与 region 相交的射线.
-        
+
         Arguments
         ---------
             region : ndarray, shape (dim, 2)
@@ -180,7 +207,7 @@ class NeRFModel():
     def _select_rays(self, region, src_det_position, projection, eps=1e-12):
         """
         把源与探测器的坐标置于 region 区域边界, 同时剔除不在该区域的数据, 之后把坐标做归一化.
-        
+
         Arguments
         ---------
             region : ndarray, shape (dim, 2)
@@ -214,16 +241,21 @@ class NeRFModel():
 
     def _sample_points(self, num_sample, interpolation=False):
         """
-        随机采样点并查询 mu 值
+        随机采样点并查询 mu 值.
 
         Arguments
         ---------
-            pts : Tensor, shape (m, dim)
-                采样点坐标, 范围为 [0, 1]
-            mu : Tensor, shape (N,)
-                对应采样点的 mu 值
+            num_sample : int
+                采样点数量
             interpolation : bool
                 是否启用插值计算 mu 值, 默认为 False
+
+        Returns
+        -------
+            pts : Tensor, shape (m, dim)
+                采样点坐标, 范围为 [0, 1]
+            mu : Tensor, shape (N, )
+                对应采样点的 mu 值
         """
         # 获取维度与 phantom 的 shape 信息
         dim = self.dim
@@ -283,7 +315,20 @@ class NeRFModel():
             model_path=None
         ):
         """
-        用体模数据进行模型训练
+        用体模数据进行模型训练.
+
+        Arguments
+        ---------
+            epoch : int
+                训练轮数, 默认值为 10000
+            lr_init : float
+                初始学习率, 默认值为 1e-3
+            num_sample : int
+                每轮采样点数, 默认值为 65536
+            interpolation : bool
+                是否启用插值, 默认值为 False
+            model_path : str
+                模型参数保存路径, 默认值为 None, 表示不保存
         """
         if self.phantom is None:
             raise RuntimeError("phantom has not been loaded yet")
@@ -320,21 +365,21 @@ class NeRFModel():
 
     def _sample_rays_from_idx(self, idx: Tensor, num_sample, jittered=True):
         """
-        动态射线采样.
-        
+        根据输入的编号进行射线采样.
+
         Arguments
         ---------
-        idx : Tensor, shape (ray_batch, )
-            射线编号
-        num_sample : int
-            每条射线采样点数目
-        jittered : bool
-            是否启动抖动采样, 默认为 True
-        
+            idx : Tensor, shape (ray_batch, )
+                射线编号
+            num_sample : int
+                每条射线采样点数目
+            jittered : bool
+                是否启动抖动采样, 默认为 True
+
         Returns
         -------
-        rays : Tensor, shape (ray_batch, num_sample, dim)
-            射线采样点坐标
+            rays : Tensor, shape (ray_batch, num_sample, dim)
+                射线采样点坐标
         """
         src_det_chosen = self.src_det_position[idx]
         # 拆分源和探测器坐标
@@ -361,7 +406,7 @@ class NeRFModel():
             beta=None,
         ):
         """
-        用投影数据进行模型训练
+        用投影数据进行模型训练.
 
         Arguments
         ---------
@@ -375,7 +420,7 @@ class NeRFModel():
                 用于辅助训练的先验 NeRF 结果
             tv, alpha, beta: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值对 loss 的贡献
-                默认为 None , 表示不含此类正则化 
+                默认为 None, 表示不含此类正则化
         """
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
@@ -487,25 +532,23 @@ class NeRFModel():
         neg=None
     ):
         """
-        用投影数据进行模型训练, 得到与 nerf_model_origin 的差异图
+        用投影数据进行模型训练, 得到与 nerf_model_origin 的差异图.
 
         Arguments
         ---------
             nerf_model_origin : NeRFModel
                 用于辅助训练的先验 NeRF 模型
             args_path : str
-                训练参数读取路径, 为 None 则用默认值
-            model_path : str
-                网络模型参数保存位置, 为 None 则不保存
-            config_path : str
-                模型结构参数保存位置, 为 None 则不保存
+                训练参数读取路径, 默认为 None, 表示用默认值
+            model_path, config_path : str
+                网络模型参数与模型结构参数的保存位置, 默认为 None, 表示不保存
             ray_batch, num_sample, threshold : int, int, float
                 compute_ray_loss 方法的参数
             add_loss : tuple[float, float]
                 表示使用 add 模式与使用 loss 模式在一组训练中各自进行的轮数
             tv, alpha, beta, neg: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值, 新图的负值对 loss 的贡献
-                默认为 None , 表示不含此类正则化 
+                默认为 None, 表示不含此类正则化
         """
         # 计算 projection_loss
         _, ray_loss = nerf_model_origin.compute_ray_loss(
@@ -626,16 +669,16 @@ class NeRFModel():
 
     def compute_ray_loss(self, ray_batch=1024, num_sample=1024, threshold=None):
         """
-        计算每个射线的投影 loss, 并筛选出绝对值大于 threshold 的部分
+        计算每个射线的投影 loss, 并筛选出绝对值大于 threshold 的部分.
 
         Arguments
         ---------
-        ray_batch : int
-            每轮选取射线数目
-        num_sample : int
-            每条射线采样点数目
-        threshold : float | None
-            筛选射线 loss 的绝对值的阈值, 若为 None 则表示无阈值
+            ray_batch : int
+                每轮选取射线数目
+            num_sample : int
+                每条射线采样点数目
+            threshold : float | None
+                筛选射线 loss 的绝对值的阈值, 若为 None 则表示无阈值
 
         Returns
         -------
@@ -684,12 +727,12 @@ class NeRFModel():
 
     def reconstruct(self, recon_shape, batch=65536):
         """
-        重建图像
+        重建图像, 使用训练好的 NeRF 模型, 若未训练则使用默认参数训练.
 
         Arguments
         ---------
             recon_shape : int | ndarray, shape (dim, ) | list, len = dim
-                指定重建图像的分辨率, 如果为 int, 则表示每个维度的分辨率相同 
+                指定重建图像的分辨率, 如果为 int, 则表示每个维度的分辨率相同
             batch : int
                 每轮循环重建的像素点数
 
@@ -723,6 +766,7 @@ class NeRFModel():
         return rec
 
     def _write_dict_to_h5(self, group: h5py.Group, d: dict):
+        "递归地将字典写入 HDF5 文件"
         for k, v in d.items():
             if isinstance(v, dict):
                 sub = group.create_group(k)
@@ -730,8 +774,19 @@ class NeRFModel():
             else:
                 group.attrs[k] = v
 
-    def save_config(self, path, loss, train_kwargs: dict):
-        "保存模型参数与训练过程的信息"
+    def save_config(self, path, loss: list, train_kwargs: dict):
+        """
+        保存模型参数与训练过程的信息
+
+        Arguments
+        ---------
+            path : str
+                保存路径
+            loss : list
+                训练过程中的 loss 列表
+            train_kwargs : dict
+                训练参数
+        """
         with h5py.File(path, "w") as f:
             # 模型参数
             g_model = f.create_group("model")

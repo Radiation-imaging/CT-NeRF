@@ -1,11 +1,55 @@
-"NeRF 训练参数"
+"""
+NeRF 训练参数配置模块.
+
+该模块提供训练参数的配置管理, 支持从 CSV 文件读取分阶段训练参数.
+
+Classes
+-------
+TrainConfig
+    训练参数配置类
+"""
 
 import bisect
 import csv
 
+
+
 class TrainConfig():
-    "NeRF 训练参数"
+    """
+    NeRF 训练参数配置类.
+
+    该类管理训练过程中的各项参数, 支持分阶段训练策略, 可从 CSV 文件读取配置.
+
+    Attributes
+    ----------
+        epoch : int
+            训练轮数
+        phase_edges : list[float]
+            阶段边界列表
+        lrs : list[float]
+            各阶段学习率
+        ray_batches : list[int]
+            各阶段射线批大小
+        num_samples : list[int]
+            各阶段采样点数
+        hard_ratios : list[float]
+            各阶段困难样本比例
+        ema_decays : list[float]
+            各阶段 EMA 衰减系数
+        gammas : list[float]
+            各阶段 gamma 值
+    """
+
     def __init__(self, args_path=None):
+        """
+        构造训练参数配置.
+
+        Arguments
+        ---------
+            args_path : str
+                训练参数 CSV 文件路径, 为 None 则使用默认值
+        """
+        # 读取 CSV 文件
         if args_path is not None:
             self.epoch = None
             self.phase_edges = []
@@ -67,6 +111,7 @@ class TrainConfig():
                         else:
                             self.gammas.append(float(gamma))
             assert self.phase_edges[-1] == 1.0, "the last phase_edge must be 1.0"
+        # 默认值
         else:
             self.epoch = 10000
             self.phase_edges = [0.0, 1.0]
@@ -89,23 +134,23 @@ class TrainConfig():
         lr_end = self.lrs[phase]
         return lr_start * ((lr_end / lr_start) ** ((t - t_strat) / (t_end - t_strat)))
 
-    def ray_batch_schedule(self,phase):
+    def ray_batch_schedule(self, phase):
         "获取当前的 ray_batch"
         return self.ray_batches[phase - 1]
 
-    def num_sample_schedule(self,phase):
+    def num_sample_schedule(self, phase):
         "获取当前的 num_sample"
         return self.num_samples[phase - 1]
 
-    def hard_ratio_schedule(self,phase):
+    def hard_ratio_schedule(self, phase):
         "获取当前对大 loss 射线的重视比例"
         return self.hard_ratios[phase - 1]
 
-    def ema_decay_schedule(self,phase):
+    def ema_decay_schedule(self, phase):
         "获取当前的 ema_decay"
         return self.ema_decays[phase - 1]
 
-    def gamma_schedule(self,phase):
+    def gamma_schedule(self, phase):
         "获取当前的 gamma"
         return self.gammas[phase - 1]
 
