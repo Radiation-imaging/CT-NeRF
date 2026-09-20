@@ -1,1 +1,145 @@
 # CT-NeRF
+
+这是一个使用 NeRF 进行 CT 重建的 Python 包.
+
+CT-NeRF 把待重建物体的线衰减系数 $\mu(x)$ 表示为一个连续的神经表征, 直接结合射线源与探测器的位置, 使用 CT 投影数据训练, 从而完成图像重建; 也支持把已知模体或历史扫描载入为先验, 在此基础上重建物体的变化.
+
+## 安装
+
+可以使用如下命令拉取此仓库并在本地安装 CT-NeRF 的 Python 包:
+
+```bash
+git clone git@github.com:Radiation-imaging/CT-NeRF.git
+cd CT-NeRF
+pip install -e .              # 仅安装包本体
+pip install -e ".[examples]"  # 或连同示例所需依赖一并安装
+```
+
+默认的构建隔离会在隔离环境中重新下载一份 torch 用于编译扩展; 若环境中已安装 torch, 可追加 `--no-build-isolation` 避免重复下载.
+
+为了使用 `hash_cuda` 编码器, 还需要配置 C++ / CUDA 编译环境:
+
+```bash
+sudo apt install build-essential
+sudo apt install nvidia-cuda-toolkit
+```
+
+无 CUDA 环境时, 可改用纯 PyTorch 实现的 `hash` 或 `position` 编码器 (见 `NeRFModel` 的 `encoder_name` 参数), 无需编译 C++ / CUDA 扩展.
+
+## 示例代码
+
+在 [`examples/`](./examples/) 目录下, 包含有示例代码脚本, 不需要额外下载数据, 可以直接运行.
+
+下述示例均支持 `-o output` 保存结果 (`.png` / `.npz`), `--no-show` 关闭 `plt.show` 弹窗, 使用 `-h` 查看全部参数.
+
+### 平行束扫描重建
+
+```bash
+python examples/basic_reconstruction.py
+```
+
+使用平行束 CT 扫描的结果进行图像重建:
+
+1. 使用 ASTRA Toolbox 生成 Shepp-Logan 模体;
+2. 使用 ASTRA Toolbox 模拟 180 度范围平行束扫描的投影数据;
+3. 将投影数据载入 NeRF, 进行训练与图像重建;
+4. 与真实图对比, 计算 MSE / PSNR / SSIM, 并展示结果对比图.
+
+### 单次扫描变化重建
+
+```bash
+python examples/change_reconstruction.py
+```
+
+使用直线型 CT 进行单次扫描变化重建:
+
+1. 脚本内构建原始模体, 并把模体信息载入 NeRF 作为先验;
+2. 构建变化后的模体, 使用 ASTRA Toolbox 模拟单次直线扫描;
+3. 把新投影载入原模型继续训练, 用先验正则化约束重建变化;
+4. 与真实变化对比, 计算 MAE / RMSE / RelativeError, 并展示结果对比图.
+
+## 使用说明
+
+### API 概览
+
+入口为 `ctnerf.NeRFModel`:
+
+```python
+from ctnerf import NeRFModel
+
+model = NeRFModel(
+    dim=2,                     # 维度
+    model_name="tiny",         # 网络结构: "classic" | "tiny"
+    encoder_name="hash_cuda",  # 编码器: "position" | "hash" | "hash_cuda"
+    model_path=None,           # 模型权重的载入路径
+    model_kwargs=None,         # 网络参数
+    encoder_kwargs=None        # 编码器参数
+)
+```
+
+该类的方法有 (下表中只包含方法名, 不包含签名):
+
+| 方法 | 说明 |
+|---|---|
+| `load_phantom()` | 载入体模数据 (配合 `train_phantom`) |
+| `load_projection()` | 载入射线源与探测器坐标和投影数据 (-log 数据) |
+| `train_phantom()` | 把体模信息载入 NeRF 网络 |
+| `train()` | 由投影数据训练 NeRF 网络 |
+| `train_delta()` | 训练与先验模型的差异图 |
+| `compute_ray_loss()` | 计算每条射线的投影残差 |
+| `reconstruct()` | 以给定分辨率重建图像 |
+| `save_config()` | 保存模型结构与训练过程信息 (HDF5) |
+
+### 坐标与数据约定
+
+- **图像布局**: 数组维度按 `[x, y]` (2D) 或 `[x, y, z]` (3D) 排布, `phantom[i, j]` / `phantom[i, j, k]` 为划分网格中心处的 $\mu$ 值, 整个网格即图像所在区域的实际大小由 `vol_region` 给定.
+- **射线坐标**: `src_det_position` 每行为一条射线的源与探测器坐标 (真实坐标), 共 `2 * dim` 列, 2D 按 `[sx, sy, dx, dy]` 排布, 3D 按 `[sx, sy, sz, dx, dy, dz]` 排布; 每行与 `projection` 的一个元素对应, `projection` 为 mu 沿射线的线积分 (-log 数据).
+- **自动截断与归一化**: `load_projection` 会自动把射线截断到 `vol_region` 边界, 剔除与区域不相交的射线, 并把投影数据除以相交弦长, 因此训练目标为 $\mu$ 沿射线的均值, 与射线源 / 探测器的具体位置无关.
+- **与 ASTRA Toolbox 配合**: 若使用 ASTRA Toolbox 生成模拟投影, 需保证 src_det_position 与 astra 数据按索引一一对应, 包括探测器排布与 y 方向约定, 具体做法见示例脚本的实现与注释 (示例为 2D 情形, 3D 同理).
+
+### 训练参数配置
+
+`train` / `train_delta` 的训练调度由 CSV 文件配置 (使用 `args_path` 传入参数文件路径, 缺省时使用内置默认值), 各列含义:
+
+| 列 | 含义 |
+|---|---|
+| `epoch` | 总训练轮数 (仅首行) |
+| `phase_edge` | 阶段终点 (占总轮数比例, 首行为 0, 末行必须为 1.0) |
+| `lr` | 该阶段起点的学习率 (阶段内指数衰减) |
+| `ray_batch` | 每轮采样的射线数 |
+| `num_sample` | 每条射线的采样点数 |
+| `hard_ratio` | 大 loss 射线的重点采样比例 |
+| `ema_decay` | 射线 loss 的 EMA 衰减系数 |
+| `gamma` | 重点采样概率的幂指数 |
+
+在 [`examples/train_args/`](./examples/train_args/) 目录下有参数文件示例.
+
+## 项目结构
+
+```
+CT-NeRF/
+├── ctnerf/                           # CT-NeRF 包
+│   ├── __init__.py                   # 包入口, 导出 NeRFModel
+│   ├── nerf.py                       # NeRFModel
+│   ├── encoder/                      # 编码器
+│   │   ├── encoder.py                #   编码器抽象基类
+│   │   ├── position_encoder.py       #   位置编码 (纯 PyTorch)
+│   │   ├── hash_encoder.py           #   多分辨率哈希编码 (纯 PyTorch)
+│   │   ├── hashgrid_encoder_cuda.py  #   哈希编码的 CUDA 封装 (调用下方扩展)
+│   │   └── hashgrid_cuda/            #   CUDA 扩展源码 (C++ / CUDA, 由 setup.py 编译)
+│   ├── network/                      # NeRF 网络结构
+│   │   ├── nerf.py                   #   网络抽象基类
+│   │   ├── tiny_nerf.py              #   轻量 MLP (默认)
+│   │   └── classic_nerf.py           #   经典 NeRF 结构 (带 skip connection)
+│   └── utils/
+│       ├── train_config.py           #   分阶段训练参数配置 (CSV 读取与训练调度)
+│       ├── regularizers.py           #   TV 正则化辅助函数
+│       └── finite_diff.py            #   有限差分算子 (供正则化计算梯度)
+├── examples/
+│   ├── basic_reconstruction.py       # 平行束扫描重建示例
+│   └── change_reconstruction.py      # 单次扫描变化重建示例
+├── pyproject.toml                    # 包元数据与依赖
+├── setup.py                          # CUDA 扩展的编译脚本
+├── requirements.txt                  # 验证过的完整环境
+└── README.md
+```
