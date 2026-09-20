@@ -1,0 +1,11 @@
+# 核心依赖 (ctnerf 包)
+numpy==2.3.5
+torch==2.10.0
+scipy==1.16.3
+tqdm==4.67.1
+h5py==3.15.1
+
+# 示例依赖 (examples/)
+astra-toolbox==2.4.1
+matplotlib==3.10.7
+scikit-image==0.25.2

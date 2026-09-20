@@ -11,16 +11,10 @@ CUDA_SOURCES = [
 # CUDA 扩展名称：完整包路径
 CUDA_EXT_NAME = "ctnerf.encoder.hashgrid_cuda.hashgrid_cuda"
 
+# 需要预先通过 pyproject.toml 准备 Python 环境
 setup(
-    name="ctnerf",
-    version="0.1.0",
     packages=find_packages(),
     include_package_data=True,
-    install_requires=[
-        "torch>=2.0.0",
-        "numpy",
-        "scipy"
-    ],
     ext_modules=[
         CUDAExtension(
             name=CUDA_EXT_NAME,
