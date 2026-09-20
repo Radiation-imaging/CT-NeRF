@@ -24,7 +24,7 @@ sudo apt install build-essential
 sudo apt install nvidia-cuda-toolkit
 ```
 
-无 CUDA 环境时, 可改用纯 PyTorch 实现的 `hash` 或 `position` 编码器 (见 `NeRFModel` 的 `encoder_name` 参数), 无需编译 C++ / CUDA 扩展.
+无 CUDA 环境时, 可改用纯 PyTorch 实现的 `hash` 或 `fourier` 编码器 (见 `NeRFModel` 的 `encoder_name` 参数), 无需编译 C++ / CUDA 扩展.
 
 ## 示例代码
 
@@ -70,7 +70,7 @@ from ctnerf import NeRFModel
 model = NeRFModel(
     dim=2,                     # 维度
     model_name="tiny",         # 网络结构: "classic" | "tiny"
-    encoder_name="hash_cuda",  # 编码器: "position" | "hash" | "hash_cuda"
+    encoder_name="hash_cuda",  # 编码器: "fourier" | "hash" | "hash_cuda"
     model_path=None,           # 模型权重的载入路径
     model_kwargs=None,         # 网络参数
     encoder_kwargs=None        # 编码器参数
@@ -123,8 +123,8 @@ CT-NeRF/
 │   ├── nerf.py                       # NeRFModel
 │   ├── encoder/                      # 编码器
 │   │   ├── encoder.py                #   编码器抽象基类
-│   │   ├── position_encoder.py       #   位置编码 (纯 PyTorch)
-│   │   ├── hash_encoder.py           #   多分辨率哈希编码 (纯 PyTorch)
+│   │   ├── fourier_encoder.py        #   Fourier 频率编码 (纯 PyTorch)
+│   │   ├── hashgrid_encoder.py       #   多分辨率哈希编码 (纯 PyTorch)
 │   │   ├── hashgrid_encoder_cuda.py  #   哈希编码的 CUDA 封装 (调用下方扩展)
 │   │   └── hashgrid_cuda/            #   CUDA 扩展源码 (C++ / CUDA, 由 setup.py 编译)
 │   ├── network/                      # NeRF 网络结构

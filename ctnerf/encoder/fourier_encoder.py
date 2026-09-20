@@ -1,12 +1,12 @@
 """
-位置编码器模块.
+Fourier 频率位置编码器模块.
 
 该模块实现基于傅里叶频率的位置编码器, 将空间坐标映射到高维频率空间.
 
 Classes
 -------
-PositionEncoder
-    基于 Fourier 频率的位置编码器
+FourierEncoder
+    基于 Fourier 频率的编码器
 """
 
 import math
@@ -17,9 +17,9 @@ from ctnerf.encoder.encoder import Encoder
 
 
 
-class PositionEncoder(Encoder):
+class FourierEncoder(Encoder):
     """
-    位置编码器, 使用 Fourier 频率编码.
+    Fourier 频率编码器.
 
     将空间坐标通过正弦和余弦函数映射到高维频率空间.
 
@@ -34,7 +34,7 @@ class PositionEncoder(Encoder):
     """
 
     def __init__(self, dim, l=10):
-        super().__init__("position", dim)
+        super().__init__("fourier", dim)
         self.l = l
 
     def embed(self, x: Tensor) -> Tensor:
@@ -64,6 +64,6 @@ class PositionEncoder(Encoder):
     def get_config(self) -> dict:
         "获取编码器参数"
         return super().get_config() | {
-            "encoder_name": "position",
+            "encoder_name": "fourier",
             "L": self.l
         }

@@ -7,8 +7,8 @@ Classes
 -------
 Encoder
     编码器抽象基类
-PositionEncoder
-    基于傅里叶频率的位置编码器
+FourierEncoder
+    基于 Fourier 频率的位置编码器
 HashGridEncoder
     基于 Hash Grid 的空间编码器 (PyTorch 实现)
 HashGridEncoderCUDA
@@ -18,8 +18,8 @@ HashGridEncoderCUDA
 import warnings
 
 from .encoder import Encoder
-from .position_encoder import PositionEncoder
-from .hash_encoder import HashGridEncoder
+from .fourier_encoder import FourierEncoder
+from .hashgrid_encoder import HashGridEncoder
 
 try:
     # 使用 CUDA kernel 完成的 HashGrid 编码器
@@ -29,4 +29,4 @@ except ImportError as e:
     warnings.warn(f"hashgrid_cuda not available: {e}\nfalling back to PyTorch version")
     HashGridEncoderCUDA = HashGridEncoder
 
-__all__ = ["Encoder", "PositionEncoder", "HashGridEncoder", "HashGridEncoderCUDA"]
+__all__ = ["Encoder", "FourierEncoder", "HashGridEncoder", "HashGridEncoderCUDA"]

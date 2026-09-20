@@ -27,7 +27,7 @@ from ctnerf.network import (
 )
 from ctnerf.encoder import (
     Encoder,
-    PositionEncoder,
+    FourierEncoder,
     HashGridEncoder,
     HashGridEncoderCUDA
 )
@@ -57,7 +57,7 @@ class NeRFModel():
         "tiny": TinyNeRF
     }
     encoder_registry: dict[str, Encoder] = {
-        "position": PositionEncoder,
+        "fourier": FourierEncoder,
         "hash": HashGridEncoder,
         "hash_cuda": HashGridEncoderCUDA
     }
@@ -80,7 +80,7 @@ class NeRFModel():
                 NeRF 模型的维度
             model_name : {"classic", "tiny"}
                 指定选用的 NeRF 网络结构, 默认值为 "tiny"
-            encoder_name : {"position", "hash", "hash_cuda"}
+            encoder_name : {"fourier", "hash", "hash_cuda"}
                 指定选用的编码器, 默认值为 "hash_cuda"
             model_path : str | Path
                 模型参数的载入路径, 默认值为 None, 即无初始参数
