@@ -64,7 +64,7 @@ class HashGridFunction(torch.autograd.Function):
             feat_per_level,
             base_resolution, per_level_scale
         )
-        ctx.save_for_backward(x, offsets, primes)
+        ctx.save_for_backward(x, table, offsets, primes)
         ctx.params = (
             dim, levels, hashmap_size,
             feat_per_level,
@@ -77,6 +77,9 @@ class HashGridFunction(torch.autograd.Function):
         """
         反向传播.
 
+        同时支持对 hash 表参数与对输入坐标 x 的梯度,
+        后者供位姿自校准 / 可微几何等场景使用.
+
         Parameters
         ----------
             grad_out : Tensor
@@ -87,18 +90,28 @@ class HashGridFunction(torch.autograd.Function):
             grad_in : tuple
                 各输入参数的梯度
         """
-        x, offsets, primes = ctx.saved_tensors
+        x, table, offsets, primes = ctx.saved_tensors
         dim, levels, hashmap_size, feat_per_level, \
         base_resolution, per_level_scale = ctx.params
-        grad_table = hashgrid_cuda.backward(
-            x, grad_out.contiguous(),
-            offsets, primes,
-            dim, levels, hashmap_size,
-            feat_per_level,
-            base_resolution, per_level_scale
-        )
+        grad_out = grad_out.contiguous()
+        grad_x = grad_table = None
+        if ctx.needs_input_grad[0]:
+            grad_x = hashgrid_cuda.grad_input(
+                x, grad_out, table, offsets, primes,
+                dim, levels, hashmap_size,
+                feat_per_level,
+                base_resolution, per_level_scale
+            )
+        if ctx.needs_input_grad[1]:
+            grad_table = hashgrid_cuda.backward(
+                x, grad_out,
+                offsets, primes,
+                dim, levels, hashmap_size,
+                feat_per_level,
+                base_resolution, per_level_scale
+            )
         return (
-            None,
+            grad_x,
             grad_table,
             None,
             None,
