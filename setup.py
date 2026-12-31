@@ -3,6 +3,7 @@
 import os
 import sys
 
+import torch
 from setuptools import setup, find_packages
 from torch.utils.cpp_extension import BuildExtension, CUDAExtension, CUDA_HOME
 
@@ -13,6 +14,18 @@ CUDA_SOURCES = [
 ]
 # CUDA 扩展名称：完整包路径
 CUDA_EXT_NAME = "ctnerf.encoder.hashgrid_cuda.hashgrid_cuda"
+
+def _torch_cxx_standard():
+    "探测扩展编译所需的 C++ 标准"
+    header = os.path.join(os.path.dirname(torch.__file__),
+                          "include", "torch", "csrc", "api", "include", "torch", "all.h")
+    try:
+        with open(header, encoding="utf-8") as f:
+            content = f.read()
+    except OSError:
+        return "c++17"
+    return "c++20" if "C++20 or later compatible compiler is required" in content else "c++17"
+
 
 # 无 CUDA 编译环境时的提示 (仅在构建阶段输出)
 SKIP_MESSAGES = [
@@ -56,17 +69,19 @@ def _announcing():
 
 NVCC = _find_nvcc()
 ANNOUNCING = _announcing()
+# 扩展编译标准需与 torch wheel 的构建标准一致
+STD = _torch_cxx_standard()
 
 if NVCC:
     if ANNOUNCING:
-        _emit(f"Building the hashgrid_cuda extension (nvcc: {NVCC}).")
+        _emit(f"Building the hashgrid_cuda extension (nvcc: {NVCC}, C++ standard: {STD}).")
     ext_modules = [
         CUDAExtension(
             name=CUDA_EXT_NAME,
             sources=CUDA_SOURCES,
             extra_compile_args={
-                "cxx": ["-O3", "-std=c++17"],
-                "nvcc": ["-O3", "--use_fast_math", "-std=c++17",
+                "cxx": ["-O3", f"-std={STD}"],
+                "nvcc": ["-O3", "--use_fast_math", f"-std={STD}",
                          "-Xcompiler", "-fPIC"]
             }
         )
