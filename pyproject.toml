@@ -10,6 +10,17 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 authors = [{name = "Qhy23", email = "qianhy23@mails.tsinghua.edu.cn"}]
+keywords = ["CT reconstruction", "NeRF", "deep learning"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
 dependencies = [
     "numpy>=2.3.5",
     "torch>=2.10.0",
@@ -17,6 +28,11 @@ dependencies = [
     "tqdm>=4.67.1",
     "h5py>=3.15.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Radiation-imaging/CT-NeRF"
+Repository = "https://github.com/Radiation-imaging/CT-NeRF"
+Issues = "https://github.com/Radiation-imaging/CT-NeRF/issues"
 
 [project.optional-dependencies]
 # 示例脚本 (examples/) 所需的额外依赖
@@ -28,3 +44,5 @@ examples = [
 
 [tool.setuptools.packages.find]
 where = ["."]
+include = ["ctnerf*"]
+namespaces = false

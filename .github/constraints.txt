@@ -1,0 +1,2 @@
+# 隔离构建环境的构建依赖约束 (经 PIP_BUILD_CONSTRAINT 注入).
+torch==2.10.0

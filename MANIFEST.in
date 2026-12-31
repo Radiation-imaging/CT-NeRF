@@ -1,0 +1,4 @@
+include LICENSE
+include requirements.txt
+recursive-include ctnerf *.cpp *.cu
+recursive-include examples *.py *.csv

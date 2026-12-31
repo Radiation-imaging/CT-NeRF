@@ -6,18 +6,34 @@ CT-NeRF 把待重建物体的线衰减系数 $\mu(x)$ 表示为一个连续的�
 
 ## 安装
 
+要求 Python >= 3.12.
+
+### 从 PyPI 安装
+
+```bash
+pip install ctnerf              # 仅安装包本体
+pip install "ctnerf[examples]"  # 或连同示例所需依赖一并安装
+```
+
+安装过程会自动构建: 机器上有 nvcc 时编译 CUDA 加速的 `hash_cuda` 编码器, 没有则自动跳过, 使用纯 PyTorch 实现的 `hash` / `fourier` 编码器, 功能不受影响.
+
+### 从源码安装
+
 可以使用如下命令拉取此仓库并在本地安装 CT-NeRF 的 Python 包:
 
 ```bash
 git clone git@github.com:Radiation-imaging/CT-NeRF.git
 cd CT-NeRF
-pip install -e .              # 仅安装包本体
-pip install -e ".[examples]"  # 或连同示例所需依赖一并安装
+pip install .
 ```
 
-默认的构建隔离会在隔离环境中重新下载一份 torch 用于编译扩展; 若环境中已安装 torch, 可追加 `--no-build-isolation` 避免重复下载.
+常用的安装参数:
+- `-e`: 可编辑安装, 源码修改即时生效, 适合开发, 即 `pip install -e .`;
+- `".[examples]"`: 连同示例所需依赖 (astra-toolbox 等) 一并安装, 即 `pip install ".[examples]"`;
+- `--no-build-isolation`: 默认的构建隔离会在隔离环境中重新下载一份 torch 用于编译扩展, 若环境中已安装 torch, 追加此参数可避免重复下载;
+- 需要多次安装时, 可先用 `pip wheel . --no-deps -w dist` 构建 wheel, 之后 `pip install dist/ctnerf-*.whl`, 避免每次重新编译扩展.
 
-为了使用 `hash_cuda` 编码器, 还需要配置 C++ / CUDA 编译环境:
+为了使用 `hash_cuda` 编码器, 还需要配置 C++ / CUDA 编译环境 (编译脚本目前仅支持 Linux):
 
 ```bash
 sudo apt install build-essential
@@ -29,6 +45,8 @@ sudo apt install nvidia-cuda-toolkit
 ## 示例代码
 
 在 [`examples/`](./examples/) 目录下, 包含有示例代码脚本, 不需要额外下载数据, 可以直接运行.
+
+注意 `examples/` 不随 `pip install` 安装, 从 PyPI 安装的用户可通过项目页面的 Download files 下载源码包并解压获取示例, 或直接克隆仓库.
 
 下述示例均支持 `-o output` 保存结果 (`.png` / `.npz`), `--no-show` 关闭 `plt.show` 弹窗, 使用 `-h` 查看全部参数.
 
@@ -93,7 +111,7 @@ model = NeRFModel(
 ### 坐标与数据约定
 
 - **图像布局**: 数组维度按 `[x, y]` (2D) 或 `[x, y, z]` (3D) 排布, `phantom[i, j]` / `phantom[i, j, k]` 为划分网格中心处的 $\mu$ 值, 整个网格即图像所在区域的实际大小由 `vol_region` 给定.
-- **射线坐标**: `src_det_position` 每行为一条射线的源与探测器坐标 (真实坐标), 共 `2 * dim` 列, 2D 按 `[sx, sy, dx, dy]` 排布, 3D 按 `[sx, sy, sz, dx, dy, dz]` 排布; 每行与 `projection` 的一个元素对应, `projection` 为 mu 沿射线的线积分 (-log 数据).
+- **射线坐标**: `src_det_position` 每行为一条射线的源与探测器坐标 (真实坐标), 共 `2 * dim` 列, 2D 按 `[sx, sy, dx, dy]` 排布, 3D 按 `[sx, sy, sz, dx, dy, dz]` 排布; 每行与 `projection` 的一个元素对应, `projection` 为 $\mu$ 沿射线的线积分 (-log 数据).
 - **自动截断与归一化**: `load_projection` 会自动把射线截断到 `vol_region` 边界, 剔除与区域不相交的射线, 并把投影数据除以相交弦长, 因此训练目标为 $\mu$ 沿射线的均值, 与射线源 / 探测器的具体位置无关.
 - **与 ASTRA Toolbox 配合**: 若使用 ASTRA Toolbox 生成模拟投影, 需保证 src_det_position 与 astra 数据按索引一一对应, 包括探测器排布与 y 方向约定, 具体做法见示例脚本的实现与注释 (示例为 2D 情形, 3D 同理).
 
@@ -138,8 +156,10 @@ CT-NeRF/
 ├── examples/
 │   ├── basic_reconstruction.py       # 平行束扫描重建示例
 │   └── change_reconstruction.py      # 单次扫描变化重建示例
+├── .github/workflows/build.yml       # 构建与 PyPI 发布流水线
 ├── pyproject.toml                    # 包元数据与依赖
 ├── setup.py                          # CUDA 扩展的编译脚本
+├── MANIFEST.in                       # sdist 附带文件的清单
 ├── requirements.txt                  # 验证过的完整环境
 ├── LICENSE                           # MIT 许可证
 └── README.md
