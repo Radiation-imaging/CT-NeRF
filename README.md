@@ -141,5 +141,10 @@ CT-NeRF/
 ├── pyproject.toml                    # 包元数据与依赖
 ├── setup.py                          # CUDA 扩展的编译脚本
 ├── requirements.txt                  # 验证过的完整环境
+├── LICENSE                           # MIT 许可证
 └── README.md
 ```
+
+## 许可
+
+本项目基于 [MIT License](./LICENSE) 发布.

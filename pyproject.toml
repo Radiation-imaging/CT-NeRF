@@ -9,7 +9,7 @@ description = "A NeRF-based CT reconstruction package"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-authors = [{name = "Qhy23", email = "18137798371@163.com"}]
+authors = [{name = "Qhy23", email = "qianhy23@mails.tsinghua.edu.cn"}]
 dependencies = [
     "numpy>=2.3.5",
     "torch>=2.10.0",
