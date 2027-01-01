@@ -114,6 +114,9 @@ class NeRFModel():
         self.src_det_position: Tensor = None
         self.projection: Tensor = None
         self.phantom: Tensor = None
+        # _sample_points 的常量张量缓存
+        self._sample_cache = None
+        self._sample_consts = None
 
     def load_phantom(self, phantom):
         """
@@ -263,15 +266,20 @@ class NeRFModel():
         # 采样点生成
         pts = torch.rand(num_sample, dim, device=self.device)
 
-        # 启用插值
-        if interpolation:
-            # 计算采样点对应的索引
+        # 缓存常量张量, 包括尺寸与值限制
+        if self._sample_cache != (tuple(shape), interpolation):
             size = torch.tensor(shape, device=self.device, dtype=torch.float32)
             max_tensor = torch.nextafter(torch.tensor(shape, device=self.device) - 1,
                                          torch.tensor(-float('inf'), device=self.device))
-            coords = torch.clamp(pts * size - 0.5,
-                                 min=torch.tensor(0.0, device=self.device),
-                                 max=max_tensor)
+            zero = torch.tensor(0.0, device=self.device)
+            self._sample_cache = (tuple(shape), interpolation)
+            self._sample_consts = (size, max_tensor, zero)
+        size, max_tensor, zero = self._sample_consts
+
+        # 启用插值
+        if interpolation:
+            # 计算采样点对应的索引
+            coords = torch.clamp(pts * size - 0.5, min=zero, max=max_tensor)
             # 采样点所在体素顶点的索引
             idx0 = torch.floor(coords).long()
             idx1 = idx0 + 1
@@ -295,7 +303,6 @@ class NeRFModel():
         # 不启用插值
         else:
             # 计算采样点对应的索引
-            size = torch.tensor(shape, device=self.device)
             idx = (pts * size).long()
             # 防止越界
             for d in range(dim):
