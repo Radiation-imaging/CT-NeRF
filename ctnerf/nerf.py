@@ -319,7 +319,8 @@ class NeRFModel():
             lr_init=1e-3,
             num_sample=65536,
             interpolation=False,
-            model_path=None
+            model_path=None,
+            log_interval=100,
         ):
         """
         用体模数据进行模型训练.
@@ -336,6 +337,8 @@ class NeRFModel():
                 是否启用插值, 默认值为 False
             model_path : str
                 模型参数保存路径, 默认值为 None, 表示不保存
+            log_interval : int
+                每多少步回读一次 loss 并刷新进度条, 默认值为 100
         """
         if self.phantom is None:
             raise RuntimeError("phantom has not been loaded yet")
@@ -347,8 +350,11 @@ class NeRFModel():
         )
         # 进度条设置
         progress_bar = trange(epoch, desc="Loading Phantom")
+        # 逐步 loss 记录在 GPU 上, 每 log_interval 步批量回读一次, 避免每步同步
+        loss_log = torch.empty(epoch, device=self.device)
+        log_start = 0
         # 训练过程
-        for _ in progress_bar:
+        for step in progress_bar:
             # 开始训练
             opt.zero_grad()
             # 采样点生成与 mu 值查询
@@ -361,10 +367,15 @@ class NeRFModel():
             loss.backward()
             opt.step()
             scheduler.step()
-            progress_bar.set_postfix(
-                loss=f"{loss.item():.4e}",
-                lr=f"{opt.param_groups[0]['lr']:.2e}"
-            )
+            loss_log[step] = loss.detach()
+            # 每 log_interval 步回读一次 loss 并刷新显示
+            if step % log_interval == log_interval - 1 or step == epoch - 1:
+                chunk = loss_log[log_start:step + 1].tolist()
+                log_start = step + 1
+                progress_bar.set_postfix(
+                    loss=f"{chunk[-1]:.4e}",
+                    lr=f"{opt.param_groups[0]['lr']:.2e}"
+                )
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
@@ -411,6 +422,7 @@ class NeRFModel():
             tv=None,
             alpha=None,
             beta=None,
+            log_interval=100,
         ):
         """
         用投影数据进行模型训练.
@@ -428,6 +440,8 @@ class NeRFModel():
             tv, alpha, beta: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值对 loss 的贡献
                 默认为 None, 表示不含此类正则化
+            log_interval : int
+                每多少步回读一次 loss 并刷新进度条, 默认值为 100
         """
         if self.src_det_position is None or self.projection is None:
             raise RuntimeError("projection has not been loaded yet")
@@ -441,8 +455,11 @@ class NeRFModel():
         ray_loss_buffer = torch.zeros(total_ray_num, device=self.device)
         # 进度条设置
         progress_bar = trange(cfg.epoch, desc="Training")
+        # 逐步 loss 记录在 GPU 上, 每 log_interval 步批量回读一次, 避免每步同步
+        loss_log = torch.empty(cfg.epoch, device=self.device)
         # 训练过程
         loss_list = []
+        log_start = 0
         for step in progress_bar:
             # 获取当前的训练参数
             t = step / cfg.epoch
@@ -497,7 +514,6 @@ class NeRFModel():
             if nerf_origin is not None and beta:
                 loss_beta = beta * (delta**2).mean()
                 loss = loss + loss_beta
-            loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
                 ray_loss_buffer[idx] = (
@@ -507,11 +523,17 @@ class NeRFModel():
             # 反向传播
             loss.backward()
             opt.step()
-            progress_bar.set_postfix(
-                loss=f"{loss.item():.4e}",
-                lr=f"{lr:.2e}",
-                phase=phase
-            )
+            loss_log[step] = loss.detach()
+            # 每 log_interval 步回读一次 loss 并刷新显示
+            if step % log_interval == log_interval - 1 or step == cfg.epoch - 1:
+                chunk = loss_log[log_start:step + 1].tolist()
+                loss_list.extend(chunk)
+                log_start = step + 1
+                progress_bar.set_postfix(
+                    loss=f"{chunk[-1]:.4e}",
+                    lr=f"{lr:.2e}",
+                    phase=phase
+                )
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
@@ -536,7 +558,8 @@ class NeRFModel():
         tv=None,
         alpha=None,
         beta=None,
-        neg=None
+        neg=None,
+        log_interval=100,
     ):
         """
         用投影数据进行模型训练, 得到与 nerf_model_origin 的差异图.
@@ -556,6 +579,8 @@ class NeRFModel():
             tv, alpha, beta, neg: float
                 分别表示新图 TV 正则化, 差异图 TV 正则化, 差异图的均方值, 新图的负值对 loss 的贡献
                 默认为 None, 表示不含此类正则化
+            log_interval : int
+                每多少步回读一次 loss 并刷新进度条, 默认值为 100
         """
         # 计算 projection_loss
         _, ray_loss = nerf_model_origin.compute_ray_loss(
@@ -573,8 +598,11 @@ class NeRFModel():
         ray_loss_buffer_loss = torch.zeros(total_ray_num, device=self.device)
         # 进度条设置
         progress_bar = trange(cfg.epoch, desc="Training")
+        # 逐步 loss 记录在 GPU 上, 每 log_interval 步批量回读一次, 避免每步同步
+        loss_log = torch.empty(cfg.epoch, device=self.device)
         # 训练过程
         loss_list = []
+        log_start = 0
         for step in progress_bar:
             # 获取当前的训练参数
             t = step / cfg.epoch
@@ -643,7 +671,6 @@ class NeRFModel():
             if neg:
                 loss_neg = neg * torch.relu(- mu).mean()
                 loss = loss + loss_neg
-            loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
                 if is_add:  # add 模式
@@ -659,11 +686,17 @@ class NeRFModel():
             # 反向传播
             loss.backward()
             opt.step()
-            progress_bar.set_postfix(
-                loss=f"{loss.item():.4e}",
-                lr=f"{lr:.2e}",
-                phase=phase
-            )
+            loss_log[step] = loss.detach()
+            # 每 log_interval 步回读一次 loss 并刷新显示
+            if step % log_interval == log_interval - 1 or step == cfg.epoch - 1:
+                chunk = loss_log[log_start:step + 1].tolist()
+                loss_list.extend(chunk)
+                log_start = step + 1
+                progress_bar.set_postfix(
+                    loss=f"{chunk[-1]:.4e}",
+                    lr=f"{lr:.2e}",
+                    phase=phase
+                )
         # 结果保存
         if model_path is not None:
             torch.save(self.nerf.state_dict(), model_path)
