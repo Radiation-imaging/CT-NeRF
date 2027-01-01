@@ -16,6 +16,49 @@ plus_grad_fd
 import torch
 
 
+def _fd_stack(points: torch.Tensor, dl: float) -> torch.Tensor:
+    """
+    构造中心差分的正负扰动点堆叠.
+
+    Arguments
+    ---------
+        points : Tensor, shape (N, dim)
+            采样点
+        dl : float
+            差分步长
+
+    Returns
+    -------
+        pts : Tensor, shape (2*dim, N, dim)
+            边界 clamp 后的全部扰动点,
+            第 2d 行为 +dl * e_d 扰动, 第 2d + 1 行为 -dl * e_d 扰动
+    """
+    dim = points.shape[1]
+    offset = torch.zeros(2 * dim, 1, dim, device=points.device)
+    for d in range(dim):
+        offset[2 * d, 0, d] = dl
+        offset[2 * d + 1, 0, d] = -dl
+    return (points.unsqueeze(0) + offset).clamp_(0.0, 1.0)
+
+
+def _fd_diff(pts: torch.Tensor) -> torch.Tensor:
+    """
+    从堆叠扰动点中提取各维的实际差分分母.
+
+    Arguments
+    ---------
+        pts : Tensor, shape (2*dim, N, dim)
+            扰动点堆叠
+
+    Returns
+    -------
+        p_diff : Tensor, shape (dim, N)
+            各维各采样点的差分分母
+    """
+    dim = pts.shape[0] // 2
+    d_arange = torch.arange(dim, device=pts.device)
+    return (pts[0::2] - pts[1::2])[d_arange, :, d_arange]
+
 
 def grad_fd(f, points: torch.Tensor, dl=1e-4):
     """
@@ -35,27 +78,14 @@ def grad_fd(f, points: torch.Tensor, dl=1e-4):
         grads : Tensor, shape (N, dim)
             梯度
     """
-    _, dim = points.shape
-    grads = []
-    # 逐维度差分
-    for d in range(dim):
-        # 构造正负扰动
-        offset = torch.zeros_like(points)
-        offset[:, d] = dl
-        p_plus = points + offset
-        p_minus = points - offset
-        # 边界处理
-        p_plus = torch.clamp(p_plus, 0.0, 1.0)
-        p_minus = torch.clamp(p_minus, 0.0, 1.0)
-        p_diff = (p_plus - p_minus)[:, d]
-        # 前向计算
-        f_plus = f(p_plus).squeeze()
-        f_minus = f(p_minus).squeeze()
-        # 中心差分
-        grad_d = (f_plus - f_minus) / p_diff
-        grads.append(grad_d)
-    grads = torch.stack(grads, dim=-1)
-    return grads
+    n, dim = points.shape
+    # 全部扰动点堆叠为一次前向
+    pts = _fd_stack(points, dl)
+    f_all = f(pts.reshape(-1, dim)).reshape(2 * dim, n)
+    # 中心差分
+    p_diff = _fd_diff(pts)
+    grads = (f_all[0::2] - f_all[1::2]) / p_diff
+    return grads.T
 
 def minus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
     """
@@ -64,7 +94,7 @@ def minus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
     Arguments
     ---------
         f1, f2 : callable
-            需要计算差的梯度的函数 (NeRF 模型)
+            需要计算差的梯度的函数 (NeRF 模型), f2 视为常量
         points : Tensor, shape (N, dim)
             采样点
         dl : float
@@ -75,31 +105,17 @@ def minus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
         grads : Tensor, shape (N, dim)
             梯度
     """
-    _, dim = points.shape
-    grads = []
-    # 逐维度差分
-    for d in range(dim):
-        # 构造正负扰动
-        offset = torch.zeros_like(points)
-        offset[:, d] = dl
-        p_plus = points + offset
-        p_minus = points - offset
-        # 边界处理
-        p_plus = torch.clamp(p_plus, 0.0, 1.0)
-        p_minus = torch.clamp(p_minus, 0.0, 1.0)
-        p_diff = (p_plus - p_minus)[:, d]
-        # 前向计算
-        f1_plus = f1(p_plus).squeeze()
-        f1_minus = f1(p_minus).squeeze()
-        f2_plus = f2(p_plus).squeeze()
-        f2_minus = f2(p_minus).squeeze()
-        f_plus = f1_plus - f2_plus
-        f_minus = f1_minus - f2_minus
-        # 中心差分
-        grad_d = (f_plus - f_minus) / p_diff
-        grads.append(grad_d)
-    grads = torch.stack(grads, dim=-1)
-    return grads
+    n, dim = points.shape
+    # 全部扰动点堆叠为一次前向
+    pts = _fd_stack(points, dl)
+    query = pts.reshape(-1, dim)
+    f1_all = f1(query).reshape(2 * dim, n)
+    with torch.no_grad():
+        f2_all = f2(query).reshape(2 * dim, n)
+    # 中心差分
+    p_diff = _fd_diff(pts)
+    grads = ((f1_all[0::2] - f2_all[0::2]) - (f1_all[1::2] - f2_all[1::2])) / p_diff
+    return grads.T
 
 def plus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
     """
@@ -119,28 +135,14 @@ def plus_grad_fd(f1, f2, points: torch.Tensor, dl=1e-4):
         grads : Tensor, shape (N, dim)
             梯度
     """
-    _, dim = points.shape
-    grads = []
-    # 逐维度差分
-    for d in range(dim):
-        # 构造正负扰动
-        offset = torch.zeros_like(points)
-        offset[:, d] = dl
-        p_plus = points + offset
-        p_minus = points - offset
-        # 边界处理
-        p_plus = torch.clamp(p_plus, 0.0, 1.0)
-        p_minus = torch.clamp(p_minus, 0.0, 1.0)
-        p_diff = (p_plus - p_minus)[:, d]
-        # 前向计算
-        f1_plus = f1(p_plus).squeeze()
-        f1_minus = f1(p_minus).squeeze()
-        f2_plus = f2(p_plus).squeeze()
-        f2_minus = f2(p_minus).squeeze()
-        f_plus = f1_plus + f2_plus
-        f_minus = f1_minus + f2_minus
-        # 中心差分
-        grad_d = (f_plus - f_minus) / p_diff
-        grads.append(grad_d)
-    grads = torch.stack(grads, dim=-1)
-    return grads
+    n, dim = points.shape
+    # 全部扰动点堆叠为一次前向
+    pts = _fd_stack(points, dl)
+    query = pts.reshape(-1, dim)
+    f1_all = f1(query).reshape(2 * dim, n)
+    with torch.no_grad():
+        f2_all = f2(query).reshape(2 * dim, n)
+    # 中心差分
+    p_diff = _fd_diff(pts)
+    grads = ((f1_all[0::2] + f2_all[0::2]) - (f1_all[1::2] + f2_all[1::2])) / p_diff
+    return grads.T
