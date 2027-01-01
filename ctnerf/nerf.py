@@ -458,15 +458,15 @@ class NeRFModel():
                 param_group['lr'] = lr
             # 开始训练
             opt.zero_grad()
-            # 采样概率
-            prob = ray_loss_buffer ** gamma
-            prob = prob / prob.sum()
             # 重点采样与随机采样的射线数
             hard_num = int(ray_batch * hard_ratio)
             uniform_num = ray_batch - hard_num
             # 随机采样
             idx_uniform = torch.randint(0, total_ray_num, (uniform_num,), device=self.device)
             if hard_num > 0:
+                # 采样概率
+                prob = ray_loss_buffer ** gamma
+                prob = prob / prob.sum()
                 # 重点采样
                 idx_hard = torch.multinomial(prob, hard_num, replacement=True)
                 idx = torch.cat([idx_uniform, idx_hard], dim=0)
@@ -591,27 +591,28 @@ class NeRFModel():
             # 模式分块
             total_step = add_loss[0] + add_loss[1]
             add_step = add_loss[0]
+            is_add = step % total_step < add_step
             # 开始训练
             opt.zero_grad()
-            # 采样概率
-            if step % total_step < add_step:  # add 模式
-                prob = ray_loss_buffer_add ** gamma
-            else:  # loss 模式
-                prob = ray_loss_buffer_loss ** gamma
-            prob = prob / prob.sum()
             # 重点采样与随机采样的射线数
             hard_num = int(ray_batch * hard_ratio)
             uniform_num = ray_batch - hard_num
             # 随机采样
             idx_uniform = torch.randint(0, total_ray_num, (uniform_num,), device=self.device)
             if hard_num > 0:
+                # 采样概率
+                if is_add:  # add 模式
+                    prob = ray_loss_buffer_add ** gamma
+                else:  # loss 模式
+                    prob = ray_loss_buffer_loss ** gamma
+                prob = prob / prob.sum()
                 # 重点采样
                 idx_hard = torch.multinomial(prob, hard_num, replacement=True)
                 idx = torch.cat([idx_uniform, idx_hard], dim=0)
             else:
                 idx = idx_uniform
             # 投影选取
-            if step % total_step < add_step:  # add 模式
+            if is_add:  # add 模式
                 proj_batch = self.projection[idx]
             else:  # loss 模式
                 proj_batch = projection_loss[idx]
@@ -623,7 +624,7 @@ class NeRFModel():
             with torch.no_grad():
                 mu_0 = nerf_model_origin.nerf(pts).view(ray_batch, num_sample)
             mu = mu_0 + delta
-            if step % total_step < add_step:  # add 模式
+            if is_add:  # add 模式
                 proj_pred = mu.mean(dim=1)
             else:  # loss 模式
                 proj_pred = delta.mean(dim=1)
@@ -645,7 +646,7 @@ class NeRFModel():
             loss_list.append(loss.item())
             # 更新每条射线的 loss
             with torch.no_grad():
-                if step % total_step < add_step:  # add 模式
+                if is_add:  # add 模式
                     ray_loss_buffer_add[idx] = (
                         ema_decay * ray_loss_buffer_add[idx]
                         + (1 - ema_decay) * ray_loss
