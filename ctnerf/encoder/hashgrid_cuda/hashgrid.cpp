@@ -1,5 +1,48 @@
 #include <torch/extension.h>
 
+// backward / grad_input 共用的 grad_out 检查
+static void check_grad_out(const torch::Tensor& grad_out)
+{
+    TORCH_CHECK(grad_out.scalar_type() == torch::kFloat32 && grad_out.is_cuda() &&
+                grad_out.is_contiguous(),
+                "hashgrid_cuda: grad_out 必须是连续的 CUDA float32 张量");
+}
+
+// 通用检查
+static void check_common(
+    const torch::Tensor& x,
+    const torch::Tensor& table,
+    const torch::Tensor& offsets,
+    const torch::Tensor& primes,
+    int64_t hashmap_size)
+{
+    TORCH_CHECK(x.is_cuda() && table.is_cuda() && offsets.is_cuda() && primes.is_cuda(),
+                "hashgrid_cuda: 所有张量必须位于 CUDA 设备上");
+    TORCH_CHECK(x.scalar_type() == torch::kFloat32 && table.scalar_type() == torch::kFloat32,
+                "hashgrid_cuda: x 与 table 必须是 float32");
+    TORCH_CHECK(x.is_contiguous() && table.is_contiguous() && offsets.is_contiguous(),
+                "hashgrid_cuda: 张量必须连续");
+    TORCH_CHECK(hashmap_size > 0 && (hashmap_size & (hashmap_size - 1)) == 0,
+                "hashgrid_cuda: hashmap_size 必须是 2 的幂, 实际为 ", hashmap_size);
+}
+
+// backward 入口不接收 table, 单独检查其余输入
+static void check_common_no_table(
+    const torch::Tensor& x,
+    const torch::Tensor& offsets,
+    const torch::Tensor& primes,
+    int64_t hashmap_size)
+{
+    TORCH_CHECK(x.is_cuda() && offsets.is_cuda() && primes.is_cuda(),
+                "hashgrid_cuda: 所有张量必须位于 CUDA 设备上");
+    TORCH_CHECK(x.scalar_type() == torch::kFloat32,
+                "hashgrid_cuda: x 必须是 float32");
+    TORCH_CHECK(x.is_contiguous() && offsets.is_contiguous(),
+                "hashgrid_cuda: 张量必须连续");
+    TORCH_CHECK(hashmap_size > 0 && (hashmap_size & (hashmap_size - 1)) == 0,
+                "hashgrid_cuda: hashmap_size 必须是 2 的幂, 实际为 ", hashmap_size);
+}
+
 void hashgrid_launcher(
     torch::Tensor x,
     torch::Tensor table,
@@ -69,7 +112,10 @@ torch::Tensor forward(
 {
     int N = x.size(0);
 
-    auto out = torch::zeros(
+    check_common(x, table, offsets, primes, hashmap_size);
+
+    // kernel 对每个点写出全部 levels * feat_per_level 个分量, 无需清零
+    auto out = torch::empty(
         {N, levels * feat_per_level},
         x.options()
     );
@@ -103,6 +149,9 @@ torch::Tensor backward(
 )
 {
     int n_vertices = 1 << dim;
+
+    check_common_no_table(x, offsets, primes, hashmap_size);
+    check_grad_out(grad_out);
 
     auto grad_table = torch::zeros(
         {levels * hashmap_size, feat_per_level},
@@ -148,6 +197,9 @@ torch::Tensor grad_input(
 )
 {
     int N = x.size(0);
+
+    check_common(x, table, offsets, primes, hashmap_size);
+    check_grad_out(grad_out);
 
     int n_vertices = 1 << dim;
 
