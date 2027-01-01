@@ -210,10 +210,10 @@ def show_figs(figs, titles, layout=None, overrides=None, fig_path=None, show=Tru
     plt.close()
 
 
-def main(ang_num=180, det_num=256, train_args=None, output=None, show=True):
+def main(vol_shape=256, ang_num=180, det_num=256,
+         model="tiny", train_args=None, output=None, show=True):
     "平行束扫描重建示例: 模拟扫描数据并用 NeRF 重建图像"
     # 成像参数
-    vol_shape = 256
     vol_region = np.array([[-1.0, 1.0], [-1.0, 1.0]])
     det_length = 2.0
 
@@ -228,8 +228,8 @@ def main(ang_num=180, det_num=256, train_args=None, output=None, show=True):
     )
 
     # 创建 NeRF 模型并载入投影数据
-    print("创建 NeRF 模型并载入投影数据...")
-    model = NeRFModel(dim=2, model_name="tiny", encoder_name="hash_cuda")
+    print(f"创建 NeRF 模型 (model={model}) 并载入投影数据...")
+    model = NeRFModel(dim=2, model_name=model, encoder_name="hash_cuda")
     model.load_projection(
         src_det_position, projection.ravel(), vol_region=vol_region
     )
@@ -266,10 +266,15 @@ def main(ang_num=180, det_num=256, train_args=None, output=None, show=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CT-NeRF 平行束扫描重建示例")
+    parser.add_argument("-s", "--vol-shape", type=int, default=256,
+                        help="模体分辨率 (默认 256)")
     parser.add_argument("-a", "--ang-num", type=int, default=180,
                         help="投影角度数 (默认 180)")
     parser.add_argument("-d", "--det-num", type=int, default=256,
                         help="每个角度的探测器数目 (默认 256)")
+    parser.add_argument("-m", "--model", type=str, default="tiny",
+                        choices=["tiny"],
+                        help="网络后端 (默认 tiny)")
     parser.add_argument("-t", "--train-args", type=str, default=None,
                         help="训练参数 CSV 文件路径, 默认使用内置默认值")
     parser.add_argument("-o", "--output", type=str, default=None,
@@ -278,8 +283,10 @@ if __name__ == "__main__":
                         help="不弹出图像窗口")
     args = parser.parse_args()
     main(
+        vol_shape=args.vol_shape,
         ang_num=args.ang_num,
         det_num=args.det_num,
+        model=args.model,
         train_args=args.train_args,
         output=args.output,
         show=not args.no_show,

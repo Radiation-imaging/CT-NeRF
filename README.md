@@ -63,6 +63,19 @@ python examples/basic_reconstruction.py
 3. 将投影数据载入 NeRF, 进行训练与图像重建;
 4. 与真实图对比, 计算 MSE / PSNR / SSIM, 并展示结果对比图.
 
+### 锥束扫描重建
+
+```bash
+python examples/cone_reconstruction.py
+```
+
+使用三维锥束 CT 扫描的结果进行体数据重建:
+
+1. 使用 ASTRA Toolbox 生成三维 Shepp-Logan 模体;
+2. 使用 ASTRA Toolbox 模拟锥束扫描的投影数据;
+3. 将投影数据载入 NeRF, 进行训练与体数据重建, 并与 ASTRA 的 FDK 重建对比;
+4. 与真实图对比, 计算 MSE / PSNR / SSIM, 并展示三个方向的中间切片对比图.
+
 ### 单次扫描变化重建
 
 ```bash
@@ -155,7 +168,9 @@ CT-NeRF/
 │       └── finite_diff.py            #   有限差分算子 (供正则化计算梯度)
 ├── examples/
 │   ├── basic_reconstruction.py       # 平行束扫描重建示例
-│   └── change_reconstruction.py      # 单次扫描变化重建示例
+│   ├── cone_reconstruction.py        # 三维锥束扫描重建示例
+│   ├── change_reconstruction.py      # 单次扫描变化重建示例
+│   └── train_args/                   # 训练参数 CSV 示例
 ├── .github/workflows/build.yml       # 构建与 PyPI 发布流水线
 ├── pyproject.toml                    # 包元数据与依赖
 ├── setup.py                          # CUDA 扩展的编译脚本
