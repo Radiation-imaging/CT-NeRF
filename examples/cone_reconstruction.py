@@ -328,7 +328,7 @@ def main(vol_shape=128, ang_num=120, det_num=128,
         "Phantom (yz)", "Recon (yz)",
     ]
     show_figs(
-        figs=figs, titles=titles, layout=(2, 3),
+        figs=figs, titles=titles, layout=(3, 2),
         fig_path=fig_path, show=show,
     )
 
