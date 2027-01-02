@@ -42,13 +42,37 @@ sudo apt install nvidia-cuda-toolkit
 
 无 CUDA 环境时, 可改用纯 PyTorch 实现的 `hash` 或 `fourier` 编码器 (见 `NeRFModel` 的 `encoder_name` 参数), 无需编译 C++ / CUDA 扩展.
 
+### tcnn 网络后端 (可选)
+
+可选的 `tcnn` 网络后端使用 [tiny-cuda-nn](https://github.com/NVlabs/tiny-cuda-nn) 把 hash 编码与 MLP 融合进单个 CUDA kernel (Tensor Core + FP16), 能实现更快的训练, 但需要单独安装其 PyTorch 绑定, 安装方式如下:
+
+```bash
+pip install --no-build-isolation "git+ssh://git@github.com/NVlabs/tiny-cuda-nn.git@2e757bb#subdirectory=bindings/torch"
+```
+
+#### 常见安装问题
+
+- 若编译报 `C++20 or later compatible compiler is required`: Python 3.13 起的 torch wheel 以 C++20 构建, 而绑定默认以 `-std=c++17` 编译. 本地克隆 tcnn 后, 将 `bindings/torch/setup.py` 中的 `base_cflags` 改为 `["-std=c++20"]` (仅需升 g++ 侧, nvcc 侧维持不变), 再从本地安装; 或改用 Python 3.12 环境 (其 torch wheel 为 C++17 构建).
+- 若 nvcc 报宿主编译器版本不受支持: 出现原因是系统 g++/gcc 超出该 CUDA 版本 nvcc 的上限, 可以安装一个受支持的旧版编译器, 并以 `CXX=g++-12 CC=gcc-12` 前缀安装命令指定.
+
+通过如下方式可拉取仓库后安装:
+
+```bash
+git clone --filter=blob:none ssh://git@github.com/NVlabs/tiny-cuda-nn.git
+cd tiny-cuda-nn
+git checkout 2e757bb
+git submodule update --init --recursive --depth 1
+cd bindings/torch
+pip install --no-build-isolation .
+```
+
 ## 示例代码
 
 在 [`examples/`](./examples/) 目录下, 包含有示例代码脚本, 不需要额外下载数据, 可以直接运行.
 
 注意 `examples/` 不随 `pip install` 安装, 从 PyPI 安装的用户可通过项目页面的 Download files 下载源码包并解压获取示例, 或直接克隆仓库.
 
-下述示例均支持 `-o output` 保存结果 (`.png` / `.npz`), `--no-show` 关闭 `plt.show` 弹窗, 使用 `-h` 查看全部参数.
+下述示例均支持 `-o output` 保存结果 (`.png` / `.npz`), `--no-show` 关闭 `plt.show` 弹窗, 使用 `-h` 查看全部参数, 使用 `-m` 选择网络后端 (`tiny` 默认 / `tcnn`).
 
 ### 平行束扫描重建
 
@@ -100,7 +124,7 @@ from ctnerf import NeRFModel
 
 model = NeRFModel(
     dim=2,                     # 维度
-    model_name="tiny",         # 网络结构: "classic" | "tiny"
+    model_name="tiny",         # 网络结构: "classic" | "tiny" | "tcnn"
     encoder_name="hash_cuda",  # 编码器: "fourier" | "hash" | "hash_cuda"
     model_path=None,           # 模型权重的载入路径
     model_kwargs=None,         # 网络参数
@@ -161,6 +185,7 @@ CT-NeRF/
 │   ├── network/                      # NeRF 网络结构
 │   │   ├── nerf.py                   #   网络抽象基类
 │   │   ├── tiny_nerf.py              #   轻量 MLP (默认)
+│   │   ├── tcnn_nerf.py              #   tiny-cuda-nn 融合后端
 │   │   └── classic_nerf.py           #   经典 NeRF 结构 (带 skip connection)
 │   └── utils/
 │       ├── train_config.py           #   分阶段训练参数配置 (CSV 读取与训练调度)

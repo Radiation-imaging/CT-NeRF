@@ -318,7 +318,7 @@ def reconstruct_refine(model_origin, recon_origin, src_det_position,
     return recon_origin, recon_refine, recon_refine - recon_origin
 
 
-def main(src_num=256, det_num=512, train_args=None, output=None, show=True):
+def main(src_num=256, det_num=512, model="tiny", train_args=None, output=None, show=True):
     "使用默认参数, 在把模体信息载入 NeRF 的基础上进行变化重建"
     # 成像参数
     vol_shape = 256
@@ -329,7 +329,7 @@ def main(src_num=256, det_num=512, train_args=None, output=None, show=True):
     # 构建原始模体, 并把模体信息载入 NeRF 作为先验
     print("构建原始模体并训练先验 NeRF...")
     phantom_origin = build_phantom(SHAPES_ORIGIN, vol_shape)
-    model_origin = NeRFModel(dim=2, model_name="tiny", encoder_name="hash_cuda")
+    model_origin = NeRFModel(dim=2, model_name=model, encoder_name="hash_cuda")
     model_origin.load_phantom(phantom_origin)
     model_origin.train_phantom(interpolation=True, epoch=1000)
     recon_origin = model_origin.reconstruct(recon_shape=vol_shape)
@@ -394,6 +394,9 @@ if __name__ == "__main__":
                         help="射线源数目 (默认 256)")
     parser.add_argument("-d", "--det-num", type=int, default=512,
                         help="探测器数目 (默认 512)")
+    parser.add_argument("-m", "--model", type=str, default="tiny",
+                        choices=["tiny", "tcnn"],
+                        help="网络后端 (默认 tiny)")
     parser.add_argument("-t", "--train-args", type=str, default=None,
                         help="训练参数 CSV 文件路径, 默认使用内置默认值")
     parser.add_argument("-o", "--output", type=str, default=None,
@@ -404,6 +407,7 @@ if __name__ == "__main__":
     main(
         src_num=args.src_num,
         det_num=args.det_num,
+        model=args.model,
         train_args=args.train_args,
         output=args.output,
         show=not args.no_show,

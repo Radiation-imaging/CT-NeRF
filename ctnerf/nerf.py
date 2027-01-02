@@ -23,8 +23,10 @@ from ctnerf.utils.regularizers import tv_reg_fd, plus_tv_reg_fd, minus_tv_reg_fd
 from ctnerf.network import (
     NeRF,
     ClassicNeRF,
-    TinyNeRF
+    TinyNeRF,
+    TcnnNeRF,
 )
+from ctnerf.network.tcnn_nerf import hash_encoding_config
 from ctnerf.encoder import (
     Encoder,
     FourierEncoder,
@@ -54,7 +56,8 @@ class NeRFModel():
     # 可使用的具体模型与编码器列表
     model_registry: dict[str, NeRF] = {
         "classic": ClassicNeRF,
-        "tiny": TinyNeRF
+        "tiny": TinyNeRF,
+        "tcnn": TcnnNeRF,
     }
     encoder_registry: dict[str, Encoder] = {
         "fourier": FourierEncoder,
@@ -78,10 +81,11 @@ class NeRFModel():
         ---------
             dim : int
                 NeRF 模型的维度
-            model_name : {"classic", "tiny"}
+            model_name : {"classic", "tiny", "tcnn"}
                 指定选用的 NeRF 网络结构, 默认值为 "tiny"
             encoder_name : {"fourier", "hash", "hash_cuda"}
-                指定选用的编码器, 默认值为 "hash_cuda"
+                指定选用的编码器, 默认值为 "hash_cuda";
+                model_name="tcnn" 时忽略此参数
             model_path : str | Path
                 模型参数的载入路径, 默认值为 None, 即无初始参数
             model_kwargs : dict
@@ -92,20 +96,27 @@ class NeRFModel():
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         # 维度
         self.dim = dim
-        # 载入编码器
-        encoder = None
-        if encoder_name in self.encoder_registry:
-            if encoder_kwargs is None:
-                encoder_kwargs = {}
-            encoder_kwargs |= {"dim": self.dim}
-            encoder = self.encoder_registry[encoder_name](**encoder_kwargs)
-        else:
-            raise ValueError(f"Unknown encoder: {encoder_name}")
         # 载入网络模型
         if model_name not in self.model_registry:
             raise ValueError(f"Unknown model: {model_name}")
-        self.nerf: NeRF = self.model_registry[model_name](
-            encoder, **(model_kwargs or {})).to(self.device)
+        if model_name == "tcnn":  # 编码器与网络融合
+            if encoder_kwargs is None:
+                encoder_kwargs = {}
+            self.nerf = TcnnNeRF(dim=self.dim,
+                encoding_config=hash_encoding_config(encoder_kwargs),
+                **(model_kwargs or {})).to(self.device)
+        else:
+            # 载入编码器
+            encoder = None
+            if encoder_name in self.encoder_registry:
+                if encoder_kwargs is None:
+                    encoder_kwargs = {}
+                encoder_kwargs |= {"dim": self.dim}
+                encoder = self.encoder_registry[encoder_name](**encoder_kwargs)
+            else:
+                raise ValueError(f"Unknown encoder: {encoder_name}")
+            self.nerf: NeRF = self.model_registry[model_name](
+                encoder, **(model_kwargs or {})).to(self.device)
         self.trained = False
         if model_path is not None:
             self.nerf.load_state_dict(torch.load(model_path, map_location=self.device))

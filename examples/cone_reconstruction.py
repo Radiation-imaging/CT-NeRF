@@ -342,7 +342,7 @@ if __name__ == "__main__":
     parser.add_argument("-d", "--det-num", type=int, default=128,
                         help="探测器行 / 列数目 (默认 128)")
     parser.add_argument("-m", "--model", type=str, default="tiny",
-                        choices=["tiny"],
+                        choices=["tiny", "tcnn"],
                         help="网络后端 (默认 tiny)")
     parser.add_argument("-t", "--train-args", type=str, default=None,
                         help="训练参数 CSV 文件路径, 默认使用内置默认值")
