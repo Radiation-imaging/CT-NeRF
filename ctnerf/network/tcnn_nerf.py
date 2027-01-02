@@ -9,6 +9,9 @@ TcnnNeRF
     tiny-cuda-nn 融合编码与 MLP 的 NeRF 网络
 """
 
+import copy
+import warnings
+
 import torch
 from torch import nn
 
@@ -99,7 +102,7 @@ class TcnnNeRF(NeRF):
     """
 
     def __init__(self, encoder=None, dim=2, encoding_config=None,
-                 depth=2, width=64, seed=42,
+                 depth=2, width=64, seed=42, jit_fusion=True,
                  hidden_activation="LeakyReLU",
                  last_activation=nn.Softplus(beta=10)):
         """
@@ -119,6 +122,8 @@ class TcnnNeRF(NeRF):
                 每层神经元数量, 仅支持 16 / 32 / 64 / 128, 默认值为 64
             seed : int
                 参数随机初始化种子
+            jit_fusion : bool
+                是否启用 tcnn 的 JIT 融合, 默认值为 True
             hidden_activation : str
                 tcnn 隐藏激活名, 默认为 LeakyReLU(0.01)
             last_activation : nn.Module
@@ -132,6 +137,12 @@ class TcnnNeRF(NeRF):
         if not torch.cuda.is_available():
             raise ValueError(
                 "model_name='tcnn' requires CUDA (the tcnn kernels are GPU-only)")
+        # JIT 融合可用性校验
+        self.jit_fusion = bool(jit_fusion) and tcnn.supports_jit_fusion()
+        if jit_fusion and not tcnn.supports_jit_fusion():
+            warnings.warn(
+                "JIT fusion is not supported by this tcnn build / environment; "
+                "falling back to the standard path")
         # 网络宽度校验
         if width not in (16, 32, 64, 128):
             raise ValueError(
@@ -158,6 +169,17 @@ class TcnnNeRF(NeRF):
             seed=seed,
         )
         self.out_act = last_activation
+        # JIT 融合开关
+        self.net.jit_fusion = self.jit_fusion
+
+    def __deepcopy__(self, memo):
+        clone = object.__new__(type(self))
+        memo[id(self)] = clone
+        for key, value in self.__dict__.items():
+            setattr(clone, key, copy.deepcopy(value, memo))
+        # 深拷贝后需重新应用 JIT 融合开关
+        clone.net.jit_fusion = self.jit_fusion
+        return clone
 
     def forward(self, x):
         """
@@ -182,5 +204,6 @@ class TcnnNeRF(NeRF):
         config["network"].update({
             "encoding": self.encoding_config,
             "mlp": self.network_config,
+            "jit_fusion": self.jit_fusion,
         })
         return config

@@ -66,6 +66,8 @@ cd bindings/torch
 pip install --no-build-isolation .
 ```
 
+该后端默认启用 tcnn 的 JIT 融合, 需要环境中 `nvidia-cuda-nvrtc-cu12` 版本不超过显卡驱动支持的 CUDA 版本, 若环境不满足, 后端会自动回退到常规路径. 可用 `model_kwargs={"jit_fusion": False}` 显式关闭.
+
 ## 示例代码
 
 在 [`examples/`](./examples/) 目录下, 包含有示例代码脚本, 不需要额外下载数据, 可以直接运行.
